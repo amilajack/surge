@@ -202,6 +202,30 @@ test('telemetry reports meters, voices and keys, and the oscilloscope streams ou
   } finally { plugin.destroy(); }
 });
 
+test('telemetry goes to the page 60 times a second of rendered audio, at the editor\'s idle rate', () => {
+  const {plugin, host} = withPage();
+  try {
+    plugin.webviewReceive(hello());
+    plugin.process(128, {events: [{type: EVENT.NOTE_ON, time: 0, key: 60, velocity: 0.9}]});
+    // A host that runs each callback after the block that asked for it.
+    const second = (block, every = 1) => {
+      host.sent.length = 0;
+      let asked = host.mainThread;
+      for (let at = 0, n = 0; at < 48000; at += block, n++) {
+        plugin.process(block);
+        if (host.mainThread !== asked && n % every === 0) { asked = host.mainThread; plugin.onMainThread(); }
+      }
+      return host.sent.filter(message => message[0] === T.Telemetry).length;
+    };
+    second(128);
+    // On the audio clock: blocks that do not divide the period do not push it back.
+    for (const block of [128, 96, 512]) expect(second(block), `${block}-frame blocks`).toBeGreaterThanOrEqual(59);
+    expect(second(128)).toBeLessThanOrEqual(61);
+    // A host that answers less often gets one frame per answer.
+    expect(second(128, 19)).toBeLessThanOrEqual(20);
+  } finally { plugin.destroy(); }
+});
+
 test('get_resource serves the page and its files from the bundle, and nothing outside it', () => {
   const plugin = createPlugin(module);
   try {
