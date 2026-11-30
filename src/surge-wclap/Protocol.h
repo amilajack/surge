@@ -38,8 +38,8 @@
 //                           the user folder), u32 data size, data. The DSP applies
 //                           them in order and answers UserFilesDone.
 //   Snapshot     DSP -> UI  u32 version, then raw Surge state (the current patch).
-//   Telemetry    DSP -> UI  TelemetryFrame, about 30 times a second while open and
-//                           the host processes.
+//   Telemetry    DSP -> UI  TelemetryFrame, 60 times a second of rendered audio (the
+//                           editor's idle rate) while open and the host processes.
 //   ScopeAudio   DSP -> UI  f32 interleaved stereo output samples.
 //   OutputState  DSP -> UI  OutputStateFrame, then the host's name (UTF-8): what the
 //                           editor's output meter and About screen show.

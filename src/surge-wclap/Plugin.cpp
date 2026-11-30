@@ -174,6 +174,10 @@ class SurgeWclap final : public Surge::Web::EngineCore::Listener
     // or a send fails.
     bool guiCreated{false}, guiVisible{true}, pageOpen{false};
     bool callbackRequested{false}, scopeSubscribed{false};
+    // Telemetry (meters, voices, keys, the oscilloscope) goes to the page as often as
+    // its editor redraws them: SurgeSynthEditor's idle timer runs at 60 Hz, and the
+    // desktop editor reads the synth's meters at every idle.
+    static constexpr uint32_t telemetryHz{60};
     uint32_t framesSinceTelemetry{0};
     // The window in CSS pixels, and the editor's size at 100 % zoom (Surge's 913 x 569,
     // taller with the virtual keyboard), which sizes are snapped to.
@@ -687,7 +691,7 @@ class SurgeWclap final : public Surge::Web::EngineCore::Listener
                 ++b;
             }
         }
-        if (pageOpen && guiVisible && framesSinceTelemetry >= uint32_t(s.storage.samplerate / 30))
+        if (pageOpen && guiVisible && framesSinceTelemetry >= telemetryPeriod())
             requestCallback();
         if (const auto voices = voiceCount(); voices != reportedVoices)
         {
@@ -888,10 +892,15 @@ class SurgeWclap final : public Surge::Web::EngineCore::Listener
         send(frame.bytes);
     }
 
+    // Rendered frames between telemetry frames.
+    uint32_t telemetryPeriod() { return std::max(1u, uint32_t(synth().storage.samplerate / telemetryHz)); }
+
     void sendTelemetry()
     {
         auto &s = synth();
-        framesSinceTelemetry = 0;
+        // Keep the audio clock's phase: a host that runs the callback a block or a poll
+        // late must not push every later frame back by as much.
+        framesSinceTelemetry %= telemetryPeriod();
         // Values the page does not show yet: host automation, modulation of macros
         // by MIDI, MIDI learn. Edits from the page are already recorded.
         for (size_t i = 0; i < params->entries.size() && i < pageValues.size(); ++i)
