@@ -207,6 +207,7 @@ test('telemetry goes to the page 60 times a second of rendered audio, at the edi
   try {
     plugin.webviewReceive(hello());
     plugin.process(128, {events: [{type: EVENT.NOTE_ON, time: 0, key: 60, velocity: 0.9}]});
+    plugin.onMainThread();
     // A host that runs each callback after the block that asked for it.
     const second = (block, every = 1) => {
       host.sent.length = 0;
