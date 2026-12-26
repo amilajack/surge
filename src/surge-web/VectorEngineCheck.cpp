@@ -12,10 +12,80 @@ static void check(bool condition, const char *what)
         throw std::runtime_error(what);
 }
 
+// Exercise the full synth at higher rates without changing production host
+// timing, patch defaults or the oscillator's own internal oversampling.
+static void checkRate(const char *data, int factor)
+{
+    Surge::Web::EngineCore engine(48000 * factor,
+                                  SurgeStorage::SurgeStorageConfig::fromDataPath(data));
+    auto &s = *engine.synth;
+    sst::filters::HalfRate::HalfRateFilter first(6, true), second(6, true);
+    s.playNote(0, 69, 100, 0, 1);
+    constexpr int seconds = 1, frames = seconds * 48000;
+    static_assert(frames % BLOCK_SIZE == 0);
+    double energy = 0;
+    std::vector<float> samples(frames);
+    auto start = std::chrono::steady_clock::now();
+    for (int n = -frames / 5; n < frames; n += BLOCK_SIZE)
+    {
+        alignas(16) float audio[2][BLOCK_SIZE * 4];
+        for (int block = 0; block < factor; ++block)
+        {
+            s.process();
+            for (int c = 0; c < 2; ++c)
+                std::copy_n(s.output[c], BLOCK_SIZE, audio[c] + block * BLOCK_SIZE);
+        }
+        if (factor > 1)
+            first.process_block_D2(audio[0], audio[1], BLOCK_SIZE * factor);
+        if (factor == 4)
+            second.process_block_D2(audio[0], audio[1], BLOCK_SIZE * 2);
+        for (int i = 0; i < BLOCK_SIZE; ++i)
+        {
+            if (n >= 0)
+            {
+                samples[n + i] = audio[0][i];
+                for (auto &channel : audio)
+                    energy += channel[i] * channel[i];
+            }
+
+        }
+    }
+    const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start);
+    double rms = std::sqrt(energy / (2 * frames));
+    // Sawtooth ringing creates extra zero crossings after decimation.
+    // Measure the actual fundamental with one-second Goertzel bins.
+    int fundamental = 0;
+    double strongest = 0;
+    for (int hz = 400; hz <= 480; ++hz)
+    {
+        double k = 2. * std::cos(2. * std::acos(-1.) * hz / 48000.);
+        double a = 0., b = 0.;
+        for (float sample : samples)
+        {
+            const double next = k * a - b + sample;
+            b = a;
+            a = next;
+        }
+        const double power = a * a + b * b - k * a * b;
+        if (power > strongest)
+        {
+            strongest = power;
+            fundamental = hz;
+        }
+    }
+    check(strongest > .1 * frames * energy, "weak fundamental");
+    std::cout << factor << "x engine, 48 kHz output, " << fundamental << " Hz, RMS " << rms
+              << ", " << elapsed.count() * 1000 << " ms for 1.2 seconds" << std::endl;
+    check(std::isfinite(rms) && rms > .001 && rms < 1., "invalid downsampled output");
+    check(fundamental == 440, "oversampled pitch");
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2)
         return 2;
+    for (int factor : {1, 2, 4})
+        checkRate(argv[1], factor);
     Surge::Web::EngineCore engine(48000, SurgeStorage::SurgeStorageConfig::fromDataPath(argv[1]));
     auto &s = *engine.synth;
     auto &p = s.storage.getPatch();
