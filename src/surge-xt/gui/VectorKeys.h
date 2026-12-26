@@ -2,6 +2,7 @@
 #pragma once
 #include "dsp/VectorChord.h"
 #include "UserDefaults.h"
+#include "VectorSpectrum.h"
 
 namespace VectorUI
 {
@@ -31,7 +32,17 @@ class Keys final : public juce::MidiKeyboardComponent
     int tonic{}, scale{}, split{}, root{};
     unsigned cursor{};
     int palette{}, mode{};
-    bool follow{};
+    bool follow{}, hold{}, snap{true}, ownsAudio{};
+    std::unique_ptr<Spectrum> analysis;
+    struct Response
+    {
+        std::vector<juce::Point<float>> points;
+        float note{};
+    };
+    std::array<Response, 2> response;
+    int latest{-1};
+    float latestVelocity{};
+    int sceneCounts[2]{};
     int first{24}, last{96};
     juce::String notes;
 
@@ -125,6 +136,43 @@ class Keys final : public juce::MidiKeyboardComponent
     }
     const juce::String &readout() const { return notes; }
     bool mapping() const { return mode == 7; }
+    bool filters() const { return mode == 9; }
+    void setResponse(int index, float cutoff, const std::vector<juce::Point<float>> &points)
+    {
+        response[index] = {points, cutoff + 69.f};
+        if (filters())
+            repaint();
+    }
+    ~Keys() override
+    {
+        if (ownsAudio)
+            storage.audioOut.unsubscribe();
+    }
+    void updateAudio(bool enabled, bool overlay)
+    {
+        // The oscilloscope owns the single-consumer FIFO for its entire lifetime.
+        if (overlay || !enabled || (mode != 8 && mode != 10))
+        {
+            if (ownsAudio && !overlay)
+                storage.audioOut.unsubscribe();
+            if (ownsAudio)
+                repaint();
+            ownsAudio = false;
+            return;
+        }
+        if (!analysis)
+            analysis = std::make_unique<Spectrum>();
+        if (!ownsAudio || !storage.audioOut.subscribed())
+        {
+            analysis->reset();
+            storage.audioOut.subscribe();
+            ownsAudio = true;
+        }
+        auto data = storage.audioOut.popall();
+        if (analysis->append(data.first.data(), data.second.data(), int(data.first.size()),
+                             float(storage.samplerate)))
+            repaint();
+    }
     void mappingValues(int splitNote, int rootNote)
     {
         if (split != splitNote || root != rootNote)
@@ -159,22 +207,39 @@ class Keys final : public juce::MidiKeyboardComponent
         m.addSubMenu("Key", tonics);
         m.addSubMenu("Scale", scales);
         m.addItem(20, "Follow hands", true, follow);
+        m.addItem(21, "Hold peaks", true, hold);
+        m.addItem(22, "Snap to keys", true, snap);
         m.addSeparator();
         i = 0;
         for (auto name : {"Keys", "Velocity", "History", "Tuning", "Voice cells", "MPE channels",
-                          "Expression trails", "Map split and root"})
+                          "Expression trails", "Map split and root", "Output spectrum",
+                          "Filter response", "Stereo scope"})
         {
-            m.addItem(1 + i, name, true, i == mode);
+            m.addItem(100 + i, name, true, i == mode);
             ++i;
         }
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
                         [self = juce::Component::SafePointer<Keys>(this)](int id) {
                             if (!self || !id)
                                 return;
-                            if (id >= 50)
+                            if (id >= 100)
+                            {
+                                self->mode = id - 100;
+                                if (self->analysis)
+                                    self->analysis->reset();
+                            }
+                            else if (id >= 50)
                                 self->scale = id - 50;
                             else if (id >= 30)
                                 self->tonic = id - 30;
+                            else if (id == 22)
+                                self->snap = !self->snap;
+                            else if (id == 21)
+                            {
+                                self->hold = !self->hold;
+                                if (self->analysis)
+                                    self->analysis->peaks = self->analysis->levels;
+                            }
                             else if (id == 20)
                             {
                                 self->follow = !self->follow;
@@ -187,9 +252,7 @@ class Keys final : public juce::MidiKeyboardComponent
                                 Surge::Storage::updateUserDefaultValue(
                                     &self->storage, Surge::Storage::VectorKeyColour, id - 10);
                             }
-                            else
-                                self->mode = id - 1;
-                            self->setInterceptsMouseClicks(!self->mapping(), false);
+                            self->setInterceptsMouseClicks(!(self->mapping() || self->filters()), false);
                             self->repaint();
                         });
     }
@@ -198,13 +261,23 @@ class Keys final : public juce::MidiKeyboardComponent
         std::array<float, 128> next{};
         auto &points = expression[(cursor + 1) % expression.size()];
         points.fill({});
-        unsigned mask = 0;
+        unsigned mask = 0, newest = 0;
+        latest = -1;
+        sceneCounts[0] = sceneCounts[1] = 0;
         int low = 128, high = -1;
         for (unsigned i = 0; i < live.frame.count; ++i)
         {
             const auto &v = live.voices[i];
+            if (v.scene < 2)
+                ++sceneCounts[v.scene];
             if (!v.gate || v.key >= 128)
                 continue;
+            if (latest < 0 || newest < v.id)
+            {
+                newest = v.id;
+                latest = v.key;
+                latestVelocity = v.velocity;
+            }
             if (!points[v.key].active || v.id > points[v.key].voice)
                 points[v.key] = {v.expression.bend, v.expression.pressure, v.expression.timbre,
                                  v.id, true};
@@ -213,7 +286,7 @@ class Keys final : public juce::MidiKeyboardComponent
             high = std::max(high, int(v.key));
             mask |= 1u << (v.key % 12);
         }
-        bool dirty = next != velocity || (mode >= 2 && mode != 3 && mode != 7);
+        bool dirty = next != velocity || (mode == 1 || mode == 2 || (mode >= 4 && mode <= 6));
         for (int n = low; n <= high && !dirty; ++n)
             dirty = points[n].bend != expression[cursor][n].bend;
         velocity = next;
@@ -262,8 +335,91 @@ class Keys final : public juce::MidiKeyboardComponent
             auto b = getRectangleForKey(std::min(n + 1, last)).getCentreX();
             return a + (b - a) * (note - n);
         };
+        if (mode == 8 || mode == 10)
+        {
+            g.fillAll(black.withAlpha(.73f));
+            if (!analysis || !ownsAudio)
+            {
+                text(g, getLocalBounds(), "Monitoring in oscilloscope", muted);
+                return;
+            }
+            if (mode == 10)
+            {
+                analysis->paintScope(g, getWidth(), getHeight());
+                if (latest >= 0)
+                    text(g, {6, 1, 150, 18},
+                         juce::MidiMessage::getMidiNoteName(latest, true, true, 4) + "   Velocity " +
+                             juce::String(juce::roundToInt(latestVelocity * 127)), ink);
+                return;
+            }
+            for (int n = first; n <= last; ++n)
+            {
+                auto level = analysis->levels[n];
+                float x = xFor(snap || level == 0 ? float(n) : analysis->positions[n]);
+                g.setColour(velocity[n] > 0 ? yellow : mint);
+                g.fillRect(x - 4.f, 68.f - level * 65, 8.f, level * 65);
+                if (hold && analysis->peaks[n] > 0)
+                {
+                    g.setColour(ink);
+                    g.fillRect(xFor(n) - 4.f, 66.f - analysis->peaks[n] * 65, 8.f, 2.f);
+                }
+            }
+            if (analysis->loudest >= 0)
+            {
+                float hz = 440.f * std::exp2((analysis->loudest - 69.f) / 12.f);
+                g.setColour(black.withAlpha(.9f));
+                g.fillRect(0, 0, 240, 20);
+                text(g, {0, 0, 240, 20},
+                     "Loudest  " + juce::MidiMessage::getMidiNoteName(
+                         juce::roundToInt(analysis->loudest), true, true, 4) +
+                         "     " + juce::String(hz, 1) + " Hz     " +
+                         juce::String(analysis->levelDb, 1) + " dB");
+            }
+            return;
+        }
+        if (filters())
+        {
+            g.fillAll(black.withAlpha(.62f));
+            for (int i = 0; i < 2; ++i)
+            {
+                auto &r = response[i];
+                auto colour = i ? mint : yellow;
+                juce::Path trace;
+                bool started = false;
+                for (auto pt : r.points)
+                {
+                    if (pt.x < first || pt.x > last)
+                        continue;
+                    float y = juce::jlimit(2.f, 66.f, 20.f - pt.y);
+                    if (!started)
+                        trace.startNewSubPath(xFor(pt.x), y);
+                    else
+                        trace.lineTo(xFor(pt.x), y);
+                    started = true;
+                }
+                g.setColour(colour);
+                g.strokePath(trace, juce::PathStrokeType(1.6f));
+                int x = int(xFor(r.note));
+                g.drawVerticalLine(x, 0, 68);
+                juce::Rectangle<int> tag{juce::jlimit(0, getWidth() - 96, x - 48), i ? 46 : 2, 96, 20};
+                g.fillRect(tag);
+                text(g, tag, "F" + juce::String(i + 1) + "  " +
+                     (r.points.empty() ? juce::String("Off") :
+                      juce::String(440.f * std::exp2((r.note - 69.f) / 12.f), 1) + " Hz"), black);
+            }
+            return;
+        }
         if (mode < 2)
         {
+            if (mode == 1)
+                for (int sc = 0; sc < 2; ++sc)
+                {
+                    int x = sc ? getWidth() - 100 : 0;
+                    g.setColour(black);
+                    g.fillRect(x, 0, 100, 17);
+                    text(g, {x, 0, 100, 17}, juce::String(sc ? "B   " : "A   ") +
+                         juce::String(sceneCounts[sc]) + " voices", sc ? mint : yellow);
+                }
             for (int n = first; n <= last; ++n)
                 if (velocity[n] > 0)
                 {

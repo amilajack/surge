@@ -238,6 +238,7 @@ class Panel final : public juce::Component
                 continue;
             curve.parameters = std::move(params);
             curve.path.clear();
+            std::vector<juce::Point<float>> response;
             if (f.type.val.i != 0)
             {
                 sst::filters::FilterPlotter plotter(12);
@@ -253,6 +254,7 @@ class Panel final : public juce::Component
                     float hz = data.first[k], db = data.second[k];
                     if (hz < 20 || hz > 20000 || !std::isfinite(db))
                         continue;
+                    response.emplace_back(69.f + 12.f * std::log2(hz / 440.f), db);
                     float x = 1100 + 338 * std::log10(hz / 20.f) / 3.f;
                     float y = juce::jlimit(124.f, 280.f, 158.f - 2.5f * db);
                     if (start)
@@ -262,8 +264,11 @@ class Panel final : public juce::Component
                     start = false;
                 }
             }
+            keys.setResponse(i, cutoff, response);
             repaint(1099, 122, 340, 160);
         }
+        if (page != 0)
+            return;
         auto &eg = s.adsr[envelope];
         auto &lf = s.lfo[lfo];
         for (int i = 0; i < 2; ++i)
@@ -475,13 +480,26 @@ class Panel final : public juce::Component
     Control *horizontal{}, *vertical{};
     float initialX{}, initialY{};
     bool mappingGesture{};
+    std::unique_ptr<Control> cutoffControl;
+    int mappedFilter{};
     void mapKey(int x)
     {
         if (!horizontal)
             return;
         int n = keys.getNoteAndVelocityAtPosition(
             {float(juce::jlimit(0, keys.getWidth() - 1, x)), 3.f}).note;
-        if (n >= 0)
+        if (n < 0)
+            return;
+        if (cutoffControl)
+        {
+            auto &s = engine.storage.getPatch().scene[editor.current_scene];
+            float semitones = n - 69.f;
+            if (mappedFilter && s.f2_cutoff_is_offset.val.b)
+                semitones -= s.filterunit[0].cutoff.val.f;
+            auto &p = horizontal->target();
+            horizontal->graphValue((semitones - p.val_min.f) / (p.val_max.f - p.val_min.f));
+        }
+        else
             horizontal->graphValue(Parameter::intScaledToFloat(n, 127, 0));
     }
     void endGesture()
@@ -491,6 +509,7 @@ class Panel final : public juce::Component
         if (vertical)
             vertical->endGraphEdit();
         horizontal = vertical = nullptr;
+        cutoffControl.reset();
         mappingGesture = false;
     }
     void mouseDown(const juce::MouseEvent &event) override
@@ -506,11 +525,23 @@ class Panel final : public juce::Component
             return nullptr;
         };
         endGesture();
-        if (keys.mapping() && keys.getBounds().contains(pos))
+        if ((keys.mapping() || keys.filters()) && keys.getBounds().contains(pos))
         {
             mappingGesture = true;
-            horizontal = match(pos.y < keys.getY() + 34 ? engine.storage.getPatch().splitpoint
-                                                       : s.keytrack_root);
+            bool top = pos.y < keys.getY() + 34;
+            if (keys.filters())
+            {
+                // Route either flag through normal undo and host automation even on Mix/FX.
+                mappedFilter = top ? 0 : 1;
+                cutoffControl = std::make_unique<Control>(
+                    editor, s.filterunit[mappedFilter].cutoff, "Cutoff", [this](Parameter &p) {
+                        status = juce::String(p.get_full_name()) + "   " + p.get_display();
+                        repaint(0, 902, 980, 22);
+                    });
+                horizontal = cutoffControl.get();
+            }
+            else
+                horizontal = match(top ? engine.storage.getPatch().splitpoint : s.keytrack_root);
             if (horizontal)
                 horizontal->beginGraphEdit();
             mapKey(pos.x);
@@ -730,6 +761,7 @@ class Panel final : public juce::Component
     }
     void tick()
     {
+        keys.updateAudio(isVisible(), editor.isAnyOverlayPresent(SurgeGUIEditor::OSCILLOSCOPE));
         if (!isVisible())
             return;
         auto &mappingPatch = engine.storage.getPatch();
@@ -747,9 +779,10 @@ class Panel final : public juce::Component
             if (!macros[i]->isMouseButtonDown())
                 macros[i]->setValue(engine.getMacroParameterTarget01(i),
                                     juce::dontSendNotification);
+        if (page == 0 || keys.filters())
+            updateCurves();
         if (page == 0)
         {
-            updateCurves();
             for (int i = 0; i < 3; ++i)
                 tables[i].update(live, editor.current_scene, i);
         }

@@ -129,6 +129,44 @@ test('notes play through the DSP and the editor shows meters, voices and keys', 
   await expect.poll(() => frame.evaluate(() => Module._surge_browser_active_voices()), {timeout: 15000}).toBe(0);
 });
 
+test('keyboard monitors output and maps both filter flags through host automation', async () => {
+  const frame = await editor();
+  const iframe = page.locator('#window iframe');
+  const mode = async name => {
+    await frame.getByRole('button', {name: 'Keys', exact: true}).dispatchEvent('click');
+    await frame.getByRole('menuitem', {name, exact: true}).dispatchEvent('click');
+    await expect(frame.getByRole('menu')).toHaveCount(0);
+  };
+  const frames = () => frame.evaluate(() => Module._surge_wclap_ui_scope_frames());
+  const before = await frames();
+  await mode('Output spectrum');
+  await call('note', {key: 69, velocity: 0.9, on: true});
+  await expect.poll(frames, {timeout: 30000}).toBeGreaterThan(before + 16384);
+  if (process.env.VECTOR_STRIP_SCREENSHOTS)
+    await iframe.screenshot({path: path.join(process.env.VECTOR_STRIP_SCREENSHOTS, 'spectrum.png')});
+  await mode('Stereo scope');
+  const start = await frames();
+  await expect.poll(frames, {timeout: 30000}).toBeGreaterThan(start + 4096);
+  await call('note', {key: 69, on: false});
+  await mode('Filter response');
+  const box = await iframe.boundingBox();
+  const move = (x, y) => page.mouse.move(box.x + 1 + x * (box.width - 2) / 1440,
+    box.y + 1 + y * (box.height - 2) / 924);
+  for (let i = 1; i <= 2; ++i) {
+    const id = juceHash('a_filter' + i + '_cutoff');
+    const original = (await call('param', {id})).value;
+    const y = i === 1 ? 849 : 884;
+    await move(250, y);
+    await page.mouse.down();
+    await move(i === 1 ? 700 : 950, y);
+    await page.mouse.up();
+    await expect.poll(async () => (await call('param', {id})).value, {timeout: 10000})
+      .not.toBeCloseTo(original, 3);
+    await call('automate', {id, value: original});
+  }
+  await mode('Keys');
+});
+
 test('the oscilloscope streams the plug-in output while it is open', async () => {
   const frame = await editor();
   const before = await frame.evaluate(() => Module._surge_wclap_ui_scope_frames());
