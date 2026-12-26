@@ -474,6 +474,16 @@ class Panel final : public juce::Component
     }
     Control *horizontal{}, *vertical{};
     float initialX{}, initialY{};
+    bool mappingGesture{};
+    void mapKey(int x)
+    {
+        if (!horizontal)
+            return;
+        int n = keys.getNoteAndVelocityAtPosition(
+            {float(juce::jlimit(0, keys.getWidth() - 1, x)), 3.f}).note;
+        if (n >= 0)
+            horizontal->graphValue(Parameter::intScaledToFloat(n, 127, 0));
+    }
     void endGesture()
     {
         if (horizontal)
@@ -481,10 +491,11 @@ class Panel final : public juce::Component
         if (vertical)
             vertical->endGraphEdit();
         horizontal = vertical = nullptr;
+        mappingGesture = false;
     }
     void mouseDown(const juce::MouseEvent &event) override
     {
-        if (page || !event.mods.isLeftButtonDown() || event.mods.isPopupMenu())
+        if (!event.mods.isLeftButtonDown() || event.mods.isPopupMenu())
             return;
         auto pos = event.getEventRelativeTo(this).getPosition();
         auto &s = engine.storage.getPatch().scene[editor.current_scene];
@@ -495,6 +506,18 @@ class Panel final : public juce::Component
             return nullptr;
         };
         endGesture();
+        if (keys.mapping() && keys.getBounds().contains(pos))
+        {
+            mappingGesture = true;
+            horizontal = match(pos.y < keys.getY() + 34 ? engine.storage.getPatch().splitpoint
+                                                       : s.keytrack_root);
+            if (horizontal)
+                horizontal->beginGraphEdit();
+            mapKey(pos.x);
+            return;
+        }
+        if (page)
+            return;
         if (Rect{1099, 122, 340, 160}.contains(pos))
         {
             horizontal = match(s.filterunit[filter].cutoff);
@@ -533,6 +556,8 @@ class Panel final : public juce::Component
     }
     void mouseDrag(const juce::MouseEvent &event) override
     {
+        if (mappingGesture)
+            return mapKey(event.getEventRelativeTo(this).x);
         const float scale = event.mods.isShiftDown() ? .1f : 1.f;
         if (horizontal)
             horizontal->graphValue(initialX + scale * event.getDistanceFromDragStartX() / 330.f);
@@ -707,6 +732,9 @@ class Panel final : public juce::Component
     {
         if (!isVisible())
             return;
+        auto &mappingPatch = engine.storage.getPatch();
+        keys.mappingValues(mappingPatch.splitpoint.val.i,
+                           mappingPatch.scene[editor.current_scene].keytrack_root.val.i);
         keys.setTrackColour(editor.juceEditor->processor.vectorTrackColour);
         if (pending || !patchButton)
             rebuild();

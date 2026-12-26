@@ -21,6 +21,14 @@ class Keys final : public juce::MidiKeyboardComponent
   private:
     std::array<float, 128> velocity{}, glow{};
     std::array<std::array<float, 128>, 120> trail{};
+    struct Point
+    {
+        float bend{}, pressure{}, timbre{};
+        unsigned voice{};
+        bool active{};
+    };
+    std::array<std::array<Point, 128>, 120> expression{};
+    int tonic{}, scale{}, split{}, root{};
     unsigned cursor{};
     int palette{}, mode{};
     bool follow{};
@@ -59,7 +67,11 @@ class Keys final : public juce::MidiKeyboardComponent
             accent = juce::Colour::fromHSV((n % 12) / 12.f, .68f, 1.f, 1.f);
             break;
         }
-        auto v = down ? 1.f : velocity[n];
+        // Scale highlighting is visual only. All notes remain playable.
+        constexpr unsigned masks[] = {0xfff, 0xab5, 0x5ad, 0x6ad, 0x295};
+        if (!(masks[scale] & (1u << ((n + 12 - tonic) % 12))))
+            base = base.interpolatedWith(black, .68f);
+        auto v = velocity[n] > 0 ? velocity[n] : (down ? 1.f : 0.f);
         auto fill = palette == 6 ? base.interpolatedWith(accent, glow[n] * .6f) : base;
         g.setColour(over ? fill.brighter(.17f) : fill);
         r = r.reduced(.7f, 0);
@@ -112,6 +124,17 @@ class Keys final : public juce::MidiKeyboardComponent
         range(first, last);
     }
     const juce::String &readout() const { return notes; }
+    bool mapping() const { return mode == 7; }
+    void mappingValues(int splitNote, int rootNote)
+    {
+        if (split != splitNote || root != rootNote)
+        {
+            split = splitNote;
+            root = rootNote;
+            if (mapping())
+                repaint();
+        }
+    }
     void menu()
     {
         juce::PopupMenu m, colors;
@@ -123,10 +146,23 @@ class Keys final : public juce::MidiKeyboardComponent
             ++i;
         }
         m.addSubMenu("Key colors", colors);
+        juce::PopupMenu tonics, scales;
+        for (int t = 0; t < 12; ++t)
+            tonics.addItem(30 + t, juce::MidiMessage::getMidiNoteName(t, true, false, 4), true,
+                           t == tonic);
+        i = 0;
+        for (auto name : {"Chromatic", "Major", "Natural minor", "Dorian", "Major pentatonic"})
+        {
+            scales.addItem(50 + i, name, true, i == scale);
+            ++i;
+        }
+        m.addSubMenu("Key", tonics);
+        m.addSubMenu("Scale", scales);
         m.addItem(20, "Follow hands", true, follow);
         m.addSeparator();
         i = 0;
-        for (auto name : {"Keys", "Velocity", "History", "Tuning", "Voice cells", "MPE channels"})
+        for (auto name : {"Keys", "Velocity", "History", "Tuning", "Voice cells", "MPE channels",
+                          "Expression trails", "Map split and root"})
         {
             m.addItem(1 + i, name, true, i == mode);
             ++i;
@@ -135,7 +171,11 @@ class Keys final : public juce::MidiKeyboardComponent
                         [self = juce::Component::SafePointer<Keys>(this)](int id) {
                             if (!self || !id)
                                 return;
-                            if (id == 20)
+                            if (id >= 50)
+                                self->scale = id - 50;
+                            else if (id >= 30)
+                                self->tonic = id - 30;
+                            else if (id == 20)
                             {
                                 self->follow = !self->follow;
                                 if (!self->follow)
@@ -149,12 +189,15 @@ class Keys final : public juce::MidiKeyboardComponent
                             }
                             else
                                 self->mode = id - 1;
+                            self->setInterceptsMouseClicks(!self->mapping(), false);
                             self->repaint();
                         });
     }
     void update(const LiveState &live)
     {
         std::array<float, 128> next{};
+        auto &points = expression[(cursor + 1) % expression.size()];
+        points.fill({});
         unsigned mask = 0;
         int low = 128, high = -1;
         for (unsigned i = 0; i < live.frame.count; ++i)
@@ -162,12 +205,17 @@ class Keys final : public juce::MidiKeyboardComponent
             const auto &v = live.voices[i];
             if (!v.gate || v.key >= 128)
                 continue;
+            if (!points[v.key].active || v.id > points[v.key].voice)
+                points[v.key] = {v.expression.bend, v.expression.pressure, v.expression.timbre,
+                                 v.id, true};
             next[v.key] = std::max(next[v.key], v.velocity);
             low = std::min(low, int(v.key));
             high = std::max(high, int(v.key));
             mask |= 1u << (v.key % 12);
         }
-        bool dirty = next != velocity || mode >= 2;
+        bool dirty = next != velocity || (mode >= 2 && mode != 3 && mode != 7);
+        for (int n = low; n <= high && !dirty; ++n)
+            dirty = points[n].bend != expression[cursor][n].bend;
         velocity = next;
         cursor = (cursor + 1) % trail.size();
         trail[cursor] = next;
@@ -207,10 +255,66 @@ class Keys final : public juce::MidiKeyboardComponent
     LiveState frame{};
     void paintOverChildren(juce::Graphics &g) override
     {
+        auto xFor = [this](float note) {
+            note = juce::jlimit(float(first), float(last), note);
+            int n = int(note);
+            auto a = getRectangleForKey(n).getCentreX();
+            auto b = getRectangleForKey(std::min(n + 1, last)).getCentreX();
+            return a + (b - a) * (note - n);
+        };
         if (mode < 2)
+        {
+            for (int n = first; n <= last; ++n)
+                if (velocity[n] > 0)
+                {
+                    float x = xFor(n + expression[cursor][n].bend);
+                    g.setColour(black);
+                    g.fillEllipse(x - 5, 2.f, 10.f, 10.f);
+                    g.setColour(mint);
+                    g.fillEllipse(x - 3, 4.f, 6.f, 6.f);
+                }
             return;
+        }
+        if (mapping())
+        {
+            auto x = int(xFor(split));
+            g.setColour(yellow);
+            g.fillRect(0, 0, x, 4);
+            g.setColour(mint);
+            g.fillRect(x, 0, getWidth() - x, 4);
+            for (int row = 0; row < 2; ++row)
+            {
+                int n = row ? root : split;
+                int y = row * 34 + 6, cx = int(xFor(n));
+                juce::Rectangle<int> tag{juce::jlimit(0, getWidth() - 90, cx - 45), y, 90, 21};
+                g.setColour(row ? mint : yellow);
+                g.fillRect(tag);
+                g.fillRect(cx - 1, y, 2, 28);
+                text(g, tag, juce::String(row ? "Root " : "Split ") +
+                     juce::MidiMessage::getMidiNoteName(n, true, true, 4), black);
+            }
+            return;
+        }
         g.setColour(black.withAlpha(.82f));
         g.fillAll();
+        if (mode == 6)
+        {
+            for (int n = first; n <= last; ++n)
+                for (unsigned age = 1; age < expression.size(); ++age)
+                {
+                    unsigned i = (cursor + expression.size() - age) % expression.size();
+                    auto &a = expression[i][n];
+                    auto &b = expression[(i + 1) % expression.size()][n];
+                    if (!a.active || !b.active || a.voice != b.voice)
+                        continue;
+                    auto colour = yellow.interpolatedWith(mint, juce::jlimit(0.f, 1.f, b.timbre));
+                    g.setColour(colour.withAlpha(1.f - float(age) / expression.size()));
+                    float y = getHeight() * (1.f - float(age) / expression.size());
+                    g.drawLine(xFor(n + a.bend), y, xFor(n + b.bend), y + 1,
+                               1.f + 6.f * juce::jlimit(0.f, 1.f, b.pressure));
+                }
+            return;
+        }
         if (mode == 4)
         {
             for (unsigned i = 0; i < frame.frame.count; ++i)
