@@ -13,6 +13,20 @@ class EffectPlot
     juce::Path paths[4];
     int type{};
 
+    // Expose only scalars at the Emscripten exception boundary. Reaching
+    // the SIMD callback through a JavaScript invoke wrapper traps in Wasm.
+    template <typename Function>
+#if defined(__EMSCRIPTEN__)
+    __attribute__((noinline))
+#endif
+    static float shapeSample(Function op, sst::waveshapers::QuadWaveshaperState &state,
+                             float sample)
+    {
+        auto v = op(&state, SIMD_MM(set1_ps)(sample), SIMD_MM(set1_ps)(1.f));
+        SIMD_MM(store_ss)(&sample, v);
+        return sample;
+    }
+
   public:
     bool update(SurgeStorage &storage, FxStorage &slot)
     {
@@ -34,15 +48,25 @@ class EffectPlot
         type = slot.type.val.i;
         auto trace = [&](int index, auto sample) {
             auto &path = paths[index];
+            bool started = false;
             for (int i = 0; i <= 196; ++i)
             {
                 float x = i / 196.f, v = sample(x);
                 if (!std::isfinite(v))
                     continue;
                 float y = 34.f - 32.f * juce::jlimit(-1.f, 1.f, v);
-                if (path.isEmpty())
+                if (type == fxt_reverb && index == 0 && i % 4 == 0)
+                {
+                    path.startNewSubPath(5.f + i, 66.f);
+                    path.lineTo(5.f + i, y);
+                    started = true;
+                }
+                else if (!started)
+                {
                     path.startNewSubPath(5.f + i, y);
-                else
+                    started = true;
+                }
+                else if (type != fxt_reverb || index != 0)
                     path.lineTo(5.f + i, y);
             }
         };
@@ -54,9 +78,9 @@ class EffectPlot
         case fxt_chorus4:
             for (int c = 0; c < 4; ++c)
                 trace(c, [&](float x) {
-                    float phase = juce::MathConstants<float>::twoPi * (2 * x * rate(1) + c * .25f);
-                    float ms = 1000 * std::exp2(p[0].val.f) * (1 + p[2].val.f * std::sin(phase));
-                    return std::tanh(ms / 35.f) - .6f + (c - 1.5f) * .16f * p[7].get_value_f01();
+                    float phase = juce::MathConstants<float>::twoPi * (6 * x * rate(1) + c * .25f);
+                    float center = .22f * std::tanh(p[0].val.f + 6.f);
+                    return center + std::sqrt(p[2].get_value_f01()) * std::sin(phase);
                 });
             break;
         case fxt_distortion:
@@ -72,12 +96,7 @@ class EffectPlot
             float drive = storage.db_to_linear(p[4].get_extended(p[4].val.f));
             trace(0, [&](float x) {
                 float sample = 2 * x - 1;
-                if (op)
-                {
-                    auto v = op(&ws, SIMD_MM(set1_ps)(sample * drive), SIMD_MM(set1_ps)(1.f));
-                    SIMD_MM(store_ss)(&sample, v);
-                }
-                return sample;
+                return op ? shapeSample(op, ws, sample * drive) : sample;
             });
             break;
         }
@@ -88,8 +107,8 @@ class EffectPlot
                                           (p[0].temposync ? storage.temposyncratio : 1.f);
                     if (t < 0)
                         return -.96f;
-                    return std::max(-.96f, .96f - 1.92f * t * (1 + band * p[4].val.f) /
-                                                      std::exp2(p[3].val.f));
+                    float decay = t * (1 + band * p[4].val.f) / std::exp2(p[3].val.f);
+                    return 1.92f * std::exp(-3.f * decay) - .96f;
                 });
             break;
         case fxt_phaser:
@@ -134,7 +153,8 @@ class EffectPlot
         if (paths[0].isEmpty())
             return;
         juce::Graphics::ScopedSaveState save(g);
-        g.setOrigin(463, y + 37);
+        g.setOrigin(409, y + 8);
+        g.addTransform(juce::AffineTransform::scale(1.06f, 1.52f));
         g.setColour(black);
         g.fillRect(0, 0, 206, 68);
         g.setColour(rail);
@@ -143,7 +163,8 @@ class EffectPlot
         g.drawHorizontalLine(34, 0, 206);
         for (int i = 3; i >= 0; --i)
         {
-            g.setColour(i ? mint.withAlpha(.85f - .12f * i) : yellow);
+            g.setColour(i ? (type == fxt_chorus4 ? yellow : mint).withAlpha(.85f - .12f * i)
+                          : yellow);
             g.strokePath(paths[i], juce::PathStrokeType(1.5f));
         }
     }

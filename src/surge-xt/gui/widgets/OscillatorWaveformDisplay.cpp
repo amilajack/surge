@@ -228,42 +228,58 @@ void OscillatorWaveformDisplay::paint(juce::Graphics &g)
                       .scaled(w, -(1 - downScale) * h / 2)
                       .translated(xMargin, h / 2 + yMargin);
 
-        // draw the lines
-        auto tfLine = [tf](float x0, float y0, float x1, float y1) -> juce::Line<float> {
-            auto p0 = juce::Point<float>(x0, y0).transformedBy(tf);
-            auto p1 = juce::Point<float>(x1, y1).transformedBy(tf);
-            return juce::Line<float>(p0, p1);
-        };
-
-        g.setColour(skin->getColor(Colors::Osc::Display::Bounds));
-        g.drawLine(tfLine(0, -1, 1, -1));
-        g.drawLine(tfLine(0, 1, 1, 1));
-
-        g.setColour(skin->getColor(Colors::Osc::Display::Center));
-        g.drawLine(tfLine(0, 0, 1, 0));
-
-        // draw the dots
-        g.setColour(skin->getColor(Colors::Osc::Display::Dots));
-
-        int nxd = 21, nyd = 13;
-
-        for (int xd = 0; xd < nxd; ++xd)
+        if (getTitle().endsWith(" waveform"))
         {
-            float normx = 1.f * xd / (nxd - 1);
-
-            for (int yd = 0; yd < nyd; ++yd)
-            {
-                float normy = 2.f * yd / (nyd - 1) - 1;
-                auto p = juce::Point<float>(normx, normy).transformedBy(tf);
-
-                g.fillEllipse(p.x - 0.5, p.y - 0.5, 1, 1);
-            }
+            g.fillAll(juce::Colour(0xff0c0c0d));
+            auto fill = wavePath;
+            fill.lineTo(1.f, 0.f);
+            fill.lineTo(0.f, 0.f);
+            fill.closeSubPath();
+            juce::Colour gold(0xffffc900);
+            g.setColour(gold.withAlpha(isMuted ? .045f : .14f));
+            g.fillPath(fill, tf);
+            g.setColour(gold.withAlpha(isMuted ? .45f : 1.f));
+            g.strokePath(wavePath, juce::PathStrokeType(1.55f), tf);
         }
+        else
+        {
+            // draw the lines
+            auto tfLine = [tf](float x0, float y0, float x1, float y1) -> juce::Line<float> {
+                auto p0 = juce::Point<float>(x0, y0).transformedBy(tf);
+                auto p1 = juce::Point<float>(x1, y1).transformedBy(tf);
+                return juce::Line<float>(p0, p1);
+            };
 
-        // draw the waveform
-        g.setColour(
-            skin->getColor(Colors::Osc::Display::Wave).withMultipliedAlpha(isMuted ? 0.5f : 1.f));
-        g.strokePath(wavePath, juce::PathStrokeType(1.3), tf);
+            g.setColour(skin->getColor(Colors::Osc::Display::Bounds));
+            g.drawLine(tfLine(0, -1, 1, -1));
+            g.drawLine(tfLine(0, 1, 1, 1));
+
+            g.setColour(skin->getColor(Colors::Osc::Display::Center));
+            g.drawLine(tfLine(0, 0, 1, 0));
+
+            // draw the dots
+            g.setColour(skin->getColor(Colors::Osc::Display::Dots));
+
+            int nxd = 21, nyd = 13;
+
+            for (int xd = 0; xd < nxd; ++xd)
+            {
+                float normx = 1.f * xd / (nxd - 1);
+
+                for (int yd = 0; yd < nyd; ++yd)
+                {
+                    float normy = 2.f * yd / (nyd - 1) - 1;
+                    auto p = juce::Point<float>(normx, normy).transformedBy(tf);
+
+                    g.fillEllipse(p.x - 0.5, p.y - 0.5, 1, 1);
+                }
+            }
+
+            // draw the waveform
+            g.setColour(skin->getColor(Colors::Osc::Display::Wave)
+                            .withMultipliedAlpha(isMuted ? 0.5f : 1.f));
+            g.strokePath(wavePath, juce::PathStrokeType(1.3), tf);
+        }
     }
 
     if (usesWT)

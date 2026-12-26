@@ -6,16 +6,21 @@
 <title>Vector</title>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <style>
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#141518;color:#d6d6d6;font:13px system-ui,-apple-system,"Segoe UI",sans-serif}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0c0c0d;color:#d6d6d6;font:13px system-ui,-apple-system,"Segoe UI",sans-serif}
 canvas{position:absolute;touch-action:none}
-#wclap-status{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;z-index:2000;background:#141518}
+#wclap-status{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;z-index:2000;background:#0c0c0d}
 #wclap-status[hidden]{display:none}
-#wclap-status progress{width:220px;accent-color:#ff9000}
+#wclap-status progress{width:220px;accent-color:#ffc900}
 #file-feedback{position:fixed;left:8px;bottom:8px;z-index:1000;max-width:60%;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 #file-status,#storage-status{background:#202328e6;padding:4px 8px;border-radius:3px;max-height:25vh;overflow:auto}
 #file-status:empty,#storage-status:empty{display:none}
 #storage-actions{display:flex;flex-wrap:wrap;gap:8px}
 #storage-actions:not(:has(button:not([hidden]))){display:none}
+/* Reserve the gap between the main meter and the editor menu. */
+#user-files{right:2.15% !important;bottom:auto !important;top:0.8%;width:1.75%;height:3.25%;padding:0;border:0;background:#19191a;color:#d4d4d7;font-size:0;cursor:pointer}
+#user-files::before{content:"";display:block;margin:auto;width:47%;height:30%;border:1px solid currentColor;border-radius:1px;box-shadow:0 -0.16vw currentColor}
+#user-files:hover,#user-files:focus-visible{color:#ffc900}
+#user-files[title]{color:#ffc900}
 </style>
 </head>
 <body>
@@ -69,9 +74,9 @@ canvas{position:absolute;touch-action:none}
   const enqueue = buffer => {
     if (stopped) return;
     const type = new Uint8Array(buffer, 0, 1)[0];
-    // Meters and scope samples are replaceable; state, parameters and file
+    // Meters, live voice snapshots and scope samples are replaceable; state, parameters and file
     // replies must keep their order. Never build a frame backlog on the page.
-    if (type === 65 || type === 66) {
+    if (type === 65 || type === 66 || type === 72) {
       const index = pending.findLastIndex(item => new Uint8Array(item, 0, 1)[0] === type);
       if (index >= 0) {
         pendingBytes -= pending[index].byteLength;
@@ -213,6 +218,9 @@ canvas{position:absolute;touch-action:none}
     setWorker(worker) {
       if (!worker) throw new Error('Vector editor worker did not start');
       this.worker = worker;
+      const visibility = () => worker.postMessage({surgePageHidden: document.hidden});
+      document.addEventListener('visibilitychange', visibility);
+      visibility();
       worker.addEventListener('message', event => {
         if (event.data?.surgeMessageDone) {
           outstanding = false;

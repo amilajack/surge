@@ -45,6 +45,10 @@ if (ENVIRONMENT_IS_PTHREAD) {
     remove(id) { canvases.delete(id); sizes.delete(id); pending.delete(id); },
   };
   addEventListener('message', event => {
+    if (typeof event.data?.surgePageHidden === 'boolean') {
+      globalThis.surgePageHidden = event.data.surgePageHidden;
+      return;
+    }
     if (event.data?.surgeCall) {
       const {id, name, returnType, argTypes, args} = event.data.surgeCall;
       try {

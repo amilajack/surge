@@ -290,6 +290,11 @@ static void prepareQueuedPatch()
     // while a background loader owns the mutable patch string.
     surge_browser_patch_name();
 }
+static void paintEditor()
+{
+    for (int i = 0; i < juce::ComponentPeer::getNumPeers(); ++i)
+        juce::ComponentPeer::getPeer(i)->performAnyPendingRepaintsNow();
+}
 static void pumpControls(void *)
 {
 #if SURGE_WCLAP_UI
@@ -311,6 +316,10 @@ static void pumpControls(void *)
     surge_poll_wavetables();
 #if SURGE_WCLAP_UI
     surge_wclap_ui_pump();
+    // A nested webview's worker can keep receiving events while its animation
+    // frames are throttled. Flush dirty rectangles on the existing UI tick.
+    if (EM_ASM_INT({ return !globalThis.surgePageHidden; }))
+        paintEditor();
 #endif
     SURGE_CONTROL_PHASE('idle');
 #undef SURGE_CONTROL_PHASE
@@ -338,15 +347,10 @@ int main()
 #if SURGE_WCLAP_UI
     surge_wclap_ui_attach(&processor, browserEditor);
 #endif
-    // Animation frames may stop while the page is hidden. Keep engine handoffs
-    // and JUCE messages on a timer; only painting depends on animation frames.
-    // Chrome can throttle timers too, but control work no longer waits for paint.
+    // Keep engine handoffs and JUCE messages independent of page visibility.
     pumpControls(nullptr);
     emscripten_set_interval(pumpControls, 16, nullptr);
-    emscripten_set_main_loop(
-        [] {
-            for (int i = 0; i < juce::ComponentPeer::getNumPeers(); ++i)
-                juce::ComponentPeer::getPeer(i)->performAnyPendingRepaintsNow();
-        },
-        0, false);
+#if !SURGE_WCLAP_UI
+    emscripten_set_main_loop(paintEditor, 0, false);
+#endif
 }

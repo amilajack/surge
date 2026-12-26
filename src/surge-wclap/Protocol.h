@@ -77,6 +77,7 @@ enum Type : uint8_t
     Delta = 10,
     UserFiles = 11,
     UserFileOps = 12,
+    Performance = 13, // UI -> DSP: u8 MIDI status, u8 data1, u8 data2
     Snapshot = 64,
     Telemetry = 65,
     ScopeAudio = 66,

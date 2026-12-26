@@ -10,7 +10,7 @@ import {memoryFiles, nodeFiles, Wasi} from '../wclap/host/wasi.mjs';
 
 const ready = fs.existsSync(modulePath);
 const T = {Hello: 1, Param: 2, Gesture: 3, State: 4, Modulation: 5, Note: 6, EditorState: 7, Resize: 8, Scope: 9,
-  Delta: 10, UserFiles: 11, UserFileOps: 12, Snapshot: 64, Telemetry: 65, ScopeAudio: 66, OutputState: 67, Scale: 68,
+  Delta: 10, UserFiles: 11, UserFileOps: 12, Performance: 13, Snapshot: 64, Telemetry: 65, ScopeAudio: 66, OutputState: 67, Scale: 68,
   NeedState: 69, UserFileList: 70, UserFilesDone: 71, Live: 72, TrackColour: 73};
 const frame = (type, write = () => {}, extra = 0) => {
   const bytes = new Uint8Array(4 + extra);
@@ -190,6 +190,30 @@ test('page states, modulation, notes and editor state change the engine', () => 
     plugin.webviewReceive(frame(T.Resize, v => { v.setUint32(4, 1370, true); v.setUint32(8, 950, true); }, 8));
     expect(host.resizes).toEqual([[1370, 950]]);
     expect(plugin.guiSize()).toEqual({width: 1370, height: 950});
+  } finally { plugin.destroy(); }
+});
+
+test('the editor wheels and pedal drive the live performance state', () => {
+  const {plugin, host} = withPage();
+  try {
+    plugin.webviewReceive(hello());
+    const send = (...data) => plugin.webviewReceive(Uint8Array.of(T.Performance, 0, 0, 0, ...data));
+    const live = () => {
+      host.sent.length = 0;
+      plugin.process(4096, {events: [{type: EVENT.NOTE_ON, key: 60, velocity: 0.8, time: 0}]});
+      plugin.onMainThread();
+      return new DataView(take(host, T.Live).buffer);
+    };
+    send(0xb0, 64, 127);
+    send(0xb0, 1, 110);
+    send(0xe0, 0, 96);
+    const held = live();
+    expect(held.getUint32(8, true) & 1).toBe(1);
+    expect(held.getFloat32(56, true), 'scene A wheel').toBeGreaterThan(0);
+    expect(held.getFloat32(60, true), 'scene A bend').toBeGreaterThan(0);
+    send(0xb0, 64, 0);
+    send(0xe0, 0, 64);
+    expect(live().getUint32(8, true) & 1).toBe(0);
   } finally { plugin.destroy(); }
 });
 

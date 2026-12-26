@@ -204,7 +204,7 @@ class Table final : public juce::Component
                 }
                 const bool reach = f >= low && f <= high;
                 g.setColour(j == active ? yellow
-                            : reach     ? mint
+                            : reach     ? mint.withAlpha(.38f)
                                         : yellow.withAlpha(mode == 6 ? .12f : .38f));
                 g.strokePath(p, juce::PathStrokeType(j == active ? 1.9f : .85f));
             }

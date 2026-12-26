@@ -142,3 +142,18 @@ endforeach()
 foreach(font NotoSansSC-Regular.otf NotoSansKR-Regular.otf NotoEmoji-Regular.ttf)
   configure_file(${CMAKE_SOURCE_DIR}/resources/fonts-fallback/${font} ${CMAKE_BINARY_DIR}/web/fonts-fallback/${font} COPYONLY)
 endforeach()
+
+# Keep the indirect SIMD kernel inside Wasm. Inlining the loop into the
+# plotter's vector-owning scope makes Emscripten wrap it in a JS exception
+# trampoline, which cannot carry v128 arguments or results.
+set(plot_header "sst/filters/FilterPlotter.h")
+set(plot_source "${CMAKE_SOURCE_DIR}/libs/sst/sst-filters/include-extras/${plot_header}")
+file(READ "${plot_source}" plot_text)
+string(REPLACE "static void runFilter(" "__attribute__((noinline)) static void runFilter("
+       plot_wasm "${plot_text}")
+if(plot_text STREQUAL plot_wasm)
+  message(FATAL_ERROR "SST FilterPlotter changed. Review the Wasm SIMD boundary.")
+endif()
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/wasm-sst-filters/include/${plot_header}"
+     CONTENT "${plot_wasm}" @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${plot_source}")

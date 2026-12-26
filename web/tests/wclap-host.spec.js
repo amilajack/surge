@@ -97,6 +97,26 @@ test('the host opens the editor page from get_resource in a sandboxed, isolated 
   if (process.env.VECTOR_SCREENSHOT) await iframe.screenshot({path: process.env.VECTOR_SCREENSHOT});
 });
 
+test('the Vector header, performance strip and keyboard occupy separate regions', async () => {
+  const frame = await editor();
+  const iframe = page.locator('#window iframe');
+  await expect.poll(async () => {
+    const png = await iframe.screenshot();
+    return page.evaluate(async base64 => {
+      const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], {type: 'image/png'}));
+      const ctx = new OffscreenCanvas(1440, 924).getContext('2d');
+      ctx.drawImage(bitmap, 1, 1, bitmap.width - 2, bitmap.height - 2, 0, 0, 1440, 924);
+      bitmap.close();
+      const pixel = (x, y) => [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3);
+      return [pixel(37, 22), pixel(116, 13), pixel(24, 844), pixel(194, 874), pixel(1350, 850)];
+    }, png.toString('base64'));
+  }, {timeout: 30000}).toEqual([[0, 214, 160], [255, 201, 0], [255, 201, 0], [65, 65, 69], [38, 38, 39]]);
+  const fileButton = await frame.locator('#user-files').boundingBox();
+  const panel = await iframe.boundingBox();
+  expect(fileButton.y + fileButton.height).toBeLessThan(panel.y + panel.height * 46 / 924);
+});
+
 test('a browser without worker canvas support explains why the editor cannot open', async ({browser}) => {
   const unsupported = await browser.newPage();
   try {
@@ -292,6 +312,21 @@ test('loading a patch in the editor changes the DSP through state', async () => 
     .toMatch(/<hasTuning v="1"/);
 });
 
+test('a filtered preset plots both responses and keeps the editor worker responsive', async () => {
+  const frame = await editor();
+  // Bell 2 uses LP and HP kernels. A SIMD call through a JS exception
+  // trampoline previously stopped the worker on its first filter plot.
+  const patch = fs.readFileSync(path.join(root, 'resources/data/patches_factory/Plucks/Bell 2.fxp')).subarray(60);
+  expect(await page.evaluate(bytes => wclapHost.call('loadState', {bytes: new Uint8Array(bytes)}), [...patch])).toBe(true);
+  await expect.poll(() => patchName(frame), {timeout: 30000}).toBe('Bell 2');
+  const paints = () => frame.evaluate(() => SurgeWclapPage.call('surge_browser_worker_paint_calls', 'number'));
+  const initial = await paints();
+  await frame.getByRole('button', {name: 'FILTER 2', exact: true}).dispatchEvent('click');
+  await expect.poll(paints, {timeout: 20000}).toBeGreaterThan(initial);
+  await expect(frame.locator('#wclap-status')).toBeHidden();
+  await frame.getByRole('button', {name: 'FILTER 1', exact: true}).dispatchEvent('click');
+});
+
 test('a host state load updates the editor, and reopening the window restores the patch', async () => {
   let frame = await editor();
   const fm2 = fs.readFileSync(path.join(root, 'resources/data/patches_factory/Templates/Init FM2.fxp')).subarray(60);
@@ -352,9 +387,15 @@ test('a structural edit in the editor reaches the DSP as the part it changed, no
   const states = await frame.evaluate(() => Module._surge_wclap_ui_states_sent());
   const deltas = await frame.evaluate(() => Module._surge_wclap_ui_deltas_sent());
   // The extended editor owns the macro context menu.
-  await frame.getByRole('button', {name: 'More', exact: true}).dispatchEvent('click');
+  // The initial patch can rebuild the panel while the worker handles a click.
+  const back = frame.getByRole('button', {name: 'Vector', exact: true});
+  await expect(async () => {
+    if (!(await back.count()))
+      await frame.getByRole('button', {name: 'More', exact: true}).dispatchEvent('click');
+    await expect(back).toHaveCount(1, {timeout: 1500});
+  }).toPass({timeout: 30000});
   // Rename macro 1 through its menu, as a user does.
-  const macro = frame.locator('#juce-accessibility [aria-label="Macro 1"]').first();
+  const macro = frame.getByRole('group', {name: 'Macro 1', exact: true});
   await expect(async () => {
     const box = await macro.boundingBox();
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, {button: 'right'});

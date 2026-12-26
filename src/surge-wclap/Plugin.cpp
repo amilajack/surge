@@ -1128,6 +1128,21 @@ class SurgeWclap final : public Surge::Web::EngineCore::Listener
             markDirty();
             return true;
         }
+        case Protocol::Performance:
+        {
+            uint8_t status, first, second;
+            if (!frame.get(status) || !frame.get(first) || !frame.get(second) ||
+                first > 127 || second > 127)
+                return false;
+            if (status == 0xe0)
+                s.pitchBend(0, (int(second) << 7) + first - 8192);
+            else if (status == 0xb0 && (first == 1 || first == 64))
+                s.channelController(0, first, second);
+            else
+                return false;
+            host->request_process(host);
+            return true;
+        }
         case Protocol::Note:
         {
             uint8_t on, channel, key, velocity;

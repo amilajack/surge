@@ -142,11 +142,12 @@ class Keys final : public juce::MidiKeyboardComponent
             if (!juce::MidiMessage::isMidiNoteBlack(n))
                 ++whites;
         setAvailableRange(low, high);
-        setKeyWidth(1440.f / whites);
+        setKeyWidth(float(stripWidth) / whites);
         setLowestVisibleKey(low);
     }
 
   public:
+    static constexpr int stripWidth = 912;
     Keys(juce::MidiKeyboardState &state, SurgeStorage &s)
         : MidiKeyboardComponent(state, horizontalKeyboard), storage(s)
     {
@@ -564,15 +565,17 @@ class Keys final : public juce::MidiKeyboardComponent
             for (unsigned i = 0; i < frame.frame.count; ++i)
             {
                 const auto &v = frame.voices[i];
-                int x = int(i % 32) * 45, y = int(i / 32) * 34;
+                int x = int(i % 32) * getWidth() / 32, y = int(i / 32) * 34;
+                int width = getWidth() / 32 - 1;
                 g.setColour(v.scene ? mint : yellow);
-                g.fillRect(x, y + 28, int(43 * juce::jlimit(0.f, 1.f, v.amp.level)), 3);
-                text(g, {x, y, 44, 26},
-                     juce::MidiMessage::getMidiNoteName(v.key, true, true, 4) + " " +
-                         juce::String(v.amp.stage == 0   ? "A"
-                                      : v.amp.stage == 1 ? "D"
-                                      : v.amp.stage == 2 ? "S"
-                                                         : "R"));
+                g.fillRect(x, y + 28, int(width * juce::jlimit(0.f, 1.f, v.amp.level)), 3);
+                text(g, {x, y, width, 14},
+                     juce::MidiMessage::getMidiNoteName(v.key, true, true, 4));
+                text(g, {x, y + 13, width, 14},
+                     juce::String(v.amp.stage == 0   ? "A"
+                                  : v.amp.stage == 1 ? "D"
+                                  : v.amp.stage == 2 ? "S"
+                                                     : "R"));
             }
             return;
         }
@@ -581,14 +584,17 @@ class Keys final : public juce::MidiKeyboardComponent
             for (int i = 0; i < 16; ++i)
             {
                 auto c = frame.frame.channels[i];
-                int x = i * 90;
-                text(g, {x, 0, 88, 18}, juce::String(i + 1));
+                int width = getWidth() / 16;
+                int x = i * width;
+                text(g, {x, 0, width - 2, 18}, juce::String(i + 1));
                 g.setColour(mint);
-                g.fillRect(x, 22, int(86 * juce::jlimit(0.f, 1.f, c.pressure)), 7);
+                g.fillRect(x, 22, int((width - 4) * juce::jlimit(0.f, 1.f, c.pressure)), 7);
                 g.setColour(yellow);
-                g.fillRect(x, 35, int(86 * juce::jlimit(0.f, 1.f, c.timbre)), 7);
+                g.fillRect(x, 35, int((width - 4) * juce::jlimit(0.f, 1.f, c.timbre)), 7);
                 g.setColour(ink);
-                g.fillRect(x + 42 + int(40 * juce::jlimit(-1.f, 1.f, c.bend / 48.f)), 47, 3, 16);
+                g.fillRect(x + width / 2 +
+                               int((width / 2 - 3) * juce::jlimit(-1.f, 1.f, c.bend / 48.f)),
+                           47, 3, 16);
             }
             return;
         }

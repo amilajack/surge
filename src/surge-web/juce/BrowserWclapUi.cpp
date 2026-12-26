@@ -172,6 +172,25 @@ class Bridge final : public juce::AudioProcessorParameter::Listener,
     void pump(double now)
     {
         auto &s = synth();
+        // The UI processor has no audio callback. Notes already travel via the
+        // keyboard listener, but the performance controls share the desktop FIFO.
+        using Event = SurgeSynthProcessor::midiR;
+        Event event;
+        while (processor.midiFromGUI.pop(event))
+        {
+            if (!connected || event.type == Event::NOTE)
+                continue;
+            Protocol::Writer frame(Protocol::Performance);
+            if (event.type == Event::PITCHWHEEL)
+            {
+                auto value = std::clamp(event.cval + 8192, 0, 16383);
+                frame.put(uint8_t(0xe0)).put(uint8_t(value & 127)).put(uint8_t(value >> 7));
+            }
+            else
+                frame.put(uint8_t(0xb0)).put(uint8_t(event.type == Event::MODWHEEL ? 1 : 64))
+                    .put(uint8_t(std::clamp(event.cval, 0, 127)));
+            send(frame.bytes);
+        }
         // A patch the editor loaded (browser, file, undo of a patch change).
         const auto generation = s.browserPatchGeneration.load(std::memory_order_acquire);
         if (generation != knownGeneration && !s.halt_engine.load(std::memory_order_acquire) &&

@@ -5487,8 +5487,10 @@ void SurgeSynthesizer::publishLiveState() noexcept
     {
         auto &src = storage.getPatch().scene[sc];
         auto &scene = frame.scenes[sc];
-        scene.wheel = src.modsources[ms_modwheel]->get_output(0);
-        scene.bend = src.modsources[ms_pitchbend]->get_output(0);
+        // The controller position is meaningful even when no active route
+        // needs the smoothed modulation signal for this block.
+        scene.wheel = modwheelCC.load(std::memory_order_relaxed) / 127.f;
+        scene.bend = pitchbendMIDIVal.load(std::memory_order_relaxed) / 8192.f;
         scene.lowest = storage.heldKeys[sc].lowest.load();
         scene.highest = storage.heldKeys[sc].highest.load();
         scene.latest = storage.heldKeys[sc].latest.load();

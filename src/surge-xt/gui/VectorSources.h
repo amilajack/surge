@@ -119,6 +119,16 @@ class Sources
     }
 
   public:
+    void paintUnison(juce::Graphics &g, int index, juce::Rectangle<int> bounds) const
+    {
+        auto &v = preview[index];
+        if (v.type != ot_classic || v.voices <= 1)
+            return;
+        juce::Graphics::ScopedSaveState clip(g);
+        g.reduceClipRegion(bounds);
+        for (int i = 0; i < v.voices; ++i)
+            plot(g, v.parts[i], bounds, yellow.withAlpha(.24f));
+    }
     void invalidate()
     {
         for (auto &v : preview)
@@ -200,9 +210,9 @@ class Sources
     {
         if (!mix)
         {
-            plot(g, dry[0], {3, 71, 88, 32}, gains[3] ? yellow : muted);
-            plot(g, dry[1], {3, 236, 88, 36}, gains[4] ? yellow : muted);
-            plot(g, dry[2], {1007, 71, 88, 28}, gains[5] ? mint : muted);
+            plot(g, dry[0], {1,94,92,48}, gains[3] ? yellow : muted);
+            plot(g, dry[1], {1,280,92,50}, gains[4] ? yellow : muted);
+            plot(g, dry[2], {1006,94,90,59}, gains[5] ? mint : muted);
             return;
         }
         for (int i = 0; i < 6; ++i)
