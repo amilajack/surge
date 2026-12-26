@@ -2,6 +2,7 @@
 #include "EngineCore.h"
 #include "AllocationProbe.h"
 #include <iostream>
+#include <chrono>
 #include <set>
 #include <stdexcept>
 
@@ -79,5 +80,65 @@ int main(int argc, char **argv)
         std::cerr << AllocationProbe::allocations << " allocations, "
                   << AllocationProbe::deallocations << " frees\n";
     check(cleanHeap, "steady processing allocated memory");
+
+    // Exercise the actual publication path at capacity, including the output
+    // FIFO used by the keyboard spectrum. Keep host ids distinct across channels.
+    s.allSoundOff();
+    for (int i = 0; i < 512; ++i)
+        s.process();
+    check(engine.loadState(clean.data(), clean.size()), "reset before stress run");
+    p.polylimit.val.i = 64;
+    s.mpeEnabled = true;
+    s.liveMonitor.enabled = true;
+    s.storage.audioOut.subscribe();
+    for (int i = 0; i < 64; ++i)
+        s.playNote(1 + i % 15, 28 + i, 48 + i, 0, 200 + i);
+    for (int i = 1; i <= 15; ++i)
+    {
+        s.channelAftertouch(i, i * 8);
+        s.channelController(i, 74, i * 7);
+        s.pitchBend(i, i * 384);
+    }
+    for (int i = 0; i < 128; ++i)
+        s.process();
+    check(s.getNonReleasedVoices(0) == 64, "64 active voices");
+    check(s.liveMonitor.snapshots.consume(live) && live.frame.count == 64, "64 voice snapshot");
+    check(live.frame.channels[15].pressure > live.frame.channels[1].pressure &&
+              live.frame.channels[15].bend > live.frame.channels[1].bend &&
+              live.frame.channels[15].timbre > live.frame.channels[1].timbre,
+          "MPE channel expression");
+    s.storage.audioOut.popall();
+    unsigned frames = 0;
+    constexpr int blocks = 1536;
+    const auto start = std::chrono::steady_clock::now();
+    for (int block = 0; block < blocks; ++block)
+    {
+        AllocationProbe::begin();
+        s.process();
+        const bool heapOK = AllocationProbe::end();
+        check(heapOK, "64-voice block allocated");
+        if (s.liveMonitor.snapshots.consume(live))
+        {
+            ++frames;
+            check(live.frame.count == 64, "voice lost during monitoring");
+            check(std::isfinite(live.frame.rms[0]) && live.frame.rms[0] > 0.f,
+                  "missing or invalid 64-voice signal");
+            for (const auto &v : live.voices)
+                check(v.gate && v.key >= 28 && v.key <= 91 && std::isfinite(v.pitch) &&
+                          std::isfinite(v.amp.level), "invalid voice");
+            auto samples = s.storage.audioOut.popall();
+            check(!samples.first.empty() && samples.first.size() == samples.second.size(),
+                  "missing scope data");
+        }
+    }
+    const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start);
+    const double seconds = blocks * BLOCK_SIZE / 48000.;
+    check(std::abs(frames - 60 * seconds) < 1.01, "monitor cadence");
+    std::cout << "64 voices, " << frames << " snapshots, " << seconds / elapsed.count()
+              << "x real time on this host\n";
+    s.storage.audioOut.unsubscribe();
+    for (int i = 0; i < 64; ++i)
+        s.releaseNoteByHostNoteID(200 + i, 0);
+    check(s.getNonReleasedVoices(0) == 0, "release all host ids");
     std::cout << "Vector state, polyphony, live voices, note mapping and heap checks passed\n";
 }
