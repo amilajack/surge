@@ -188,6 +188,8 @@ enum DefaultKey
     OSCPortOut,
     OSCIPOut,
 
+    VectorTableView,
+    VectorKeyColour,
     nKeys
 };
 

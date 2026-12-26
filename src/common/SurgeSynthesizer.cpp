@@ -466,6 +466,19 @@ int SurgeSynthesizer::calculateChannelMask(int channel, int key)
 void SurgeSynthesizer::playNote(char channel, char key, char velocity, char detune,
                                 int32_t host_noteid, int32_t forceScene)
 {
+    if (halt_engine) return;
+    auto &patch = storage.getPatch();
+    const int target = forceScene >= 0 ? key :
+        vectorNotes.start(channel,key,host_noteid,patch.inputTranspose.val.i,patch.chordLatch.val.b,vectorRelease());
+    if (target >= 0)
+        playSoundingNote(channel, target, velocity, detune, host_noteid, forceScene, key);
+    else if (host_noteid >= 0)
+        notifyEndedNote(host_noteid,key,channel);
+}
+
+void SurgeSynthesizer::playSoundingNote(char channel, char key, char velocity, char detune,
+                                      int32_t host_noteid, int32_t forceScene, int16_t inputKey)
+{
     if (halt_engine)
     {
         return;
@@ -528,12 +541,12 @@ void SurgeSynthesizer::playNote(char channel, char key, char velocity, char detu
     if (channelmask & 1)
     {
         midiKeyPressedForScene[0][key] = ++orderedMidiKey;
-        playVoice(0, channel, key, velocity, detune, host_noteid);
+        playVoice(0, channel, key, velocity, detune, host_noteid, inputKey, channel);
     }
     if (channelmask & 2)
     {
         midiKeyPressedForScene[1][key] = ++orderedMidiKey;
-        playVoice(1, channel, key, velocity, detune, host_noteid);
+        playVoice(1, channel, key, velocity, detune, host_noteid, inputKey, channel);
     }
 
     channelState[channel].keyState[key].keystate = velocity;
@@ -1284,7 +1297,11 @@ void SurgeSynthesizer::chokeNote(int16_t channel, int16_t key, char velocity, in
      * choke drum edge case this won't work with but in the bitwig drum machine at
      * least it works great!
      */
-    releaseNote(channel, key, velocity, host_noteid);
+    const auto sounding = vectorNotes.sounding(channel,key,host_noteid);
+    if (!vectorNotes.stop(channel,key,host_noteid,velocity,false,vectorRelease()))
+        releaseSoundingNote(channel,key,velocity,host_noteid);
+    if (sounding < 0) return;
+    key = sounding;
 
     for (int sc = 0; sc < n_scenes; ++sc)
     {
@@ -1299,6 +1316,12 @@ void SurgeSynthesizer::chokeNote(int16_t channel, int16_t key, char velocity, in
 }
 
 void SurgeSynthesizer::releaseNote(char channel, char key, char velocity, int32_t host_noteid)
+{
+    if (!vectorNotes.stop(channel,key,host_noteid,velocity,storage.getPatch().chordLatch.val.b,vectorRelease()))
+        releaseSoundingNote(channel,key,velocity,host_noteid);
+}
+
+void SurgeSynthesizer::releaseSoundingNote(char channel, char key, char velocity, int32_t host_noteid)
 {
     midiNoteEvents++;
 
@@ -1916,6 +1939,8 @@ void SurgeSynthesizer::releaseNotePostHoldCheck(int scene, char channel, char ke
 
 void SurgeSynthesizer::releaseNoteByHostNoteID(int32_t host_noteid, char velocity)
 {
+    if (host_noteid >= 0 && vectorNotes.stop(-1,-1,host_noteid,velocity,
+                                            storage.getPatch().chordLatch.val.b,vectorRelease())) return;
     std::array<uint16_t, 128> done;
     std::fill(done.begin(), done.end(), 0);
 
@@ -1950,7 +1975,7 @@ void SurgeSynthesizer::releaseNoteByHostNoteID(int32_t host_noteid, char velocit
             {
                 if (d & 1 << ch)
                 {
-                    releaseNote(ch, nidx, velocity, host_noteid);
+                    releaseSoundingNote(ch, nidx, velocity, host_noteid);
                 }
             }
         }
@@ -1966,7 +1991,7 @@ void SurgeSynthesizer::releaseNoteByHostNoteID(int32_t host_noteid, char velocit
             {
                 if (channelState[ch].keyState[k].lastNoteIdForKey == host_noteid)
                 {
-                    releaseNote(ch, k, velocity, host_noteid);
+                    releaseSoundingNote(ch, k, velocity, host_noteid);
                 }
             }
         }
@@ -1976,6 +2001,11 @@ void SurgeSynthesizer::releaseNoteByHostNoteID(int32_t host_noteid, char velocit
 void SurgeSynthesizer::setNoteExpression(SurgeVoice::NoteExpressionType net, int32_t note_id,
                                          int16_t key, int16_t channel, float value)
 {
+    if (key >= 0)
+    {
+        key = vectorNotes.sounding(channel, key, note_id);
+        if (key < 0) return;
+    }
     for (int sc = 0; sc < n_scenes; sc++)
     {
         for (auto v : voices[sc])
@@ -2547,12 +2577,14 @@ void SurgeSynthesizer::channelController(char channel, int cc, int value)
 
 void SurgeSynthesizer::allSoundOff()
 {
+    vectorNotes.reset();
     approachingAllSoundOff = true;
     masterfade = 1.f;
 }
 
 void SurgeSynthesizer::allNotesOff()
 {
+    vectorNotes.reset();
     /*
      * For now, until we move to a sightly less delicate voice manager,
      * do two things here. First run over all the keys we have pressed. Then
@@ -2579,7 +2611,7 @@ void SurgeSynthesizer::allNotesOff()
         {
             if (channelState[ch].keyState[n].keystate > 0)
             {
-                releaseNote(ch, n, 0);
+                releaseSoundingNote(ch, n, 0);
             }
         }
     }
@@ -2598,7 +2630,7 @@ void SurgeSynthesizer::allNotesOff()
 
     for (auto &[ch, n, id] : gatedChannelKeyID)
     {
-        releaseNote(ch, n, 0, id);
+        releaseSoundingNote(ch, n, 0, id);
     }
 
 #if DEBUG_ALL_VOICES_OFF
@@ -2898,7 +2930,7 @@ void SurgeSynthesizer::retriggerHeldNotesAfterPatchLoad()
         const auto k = retriggerNotes[i].key;
         const auto &ks = channelState[ch].keyState[k];
 
-        playNote((char)ch, (char)k, (char)ks.keystate, ks.lastdetune, ks.lastNoteIdForKey);
+        playSoundingNote((char)ch, (char)k, (char)ks.keystate, ks.lastdetune, ks.lastNoteIdForKey, -1, k);
     }
 
     /*
@@ -2918,7 +2950,7 @@ void SurgeSynthesizer::retriggerHeldNotesAfterPatchLoad()
 
         if (!retriggerNotes[i].wasKeyDown)
         {
-            releaseNote((char)ch, (char)k, 0, channelState[ch].keyState[k].lastNoteIdForKey);
+            releaseSoundingNote((char)ch, (char)k, 0, channelState[ch].keyState[k].lastNoteIdForKey);
         }
     }
 
@@ -5549,6 +5581,9 @@ void SurgeSynthesizer::process()
     // Formula edits compiled off the callback take effect at this block boundary.
     Surge::Formula::adoptLiveEdits(&storage);
 #endif
+
+    if (!storage.getPatch().chordLatch.val.b)
+        vectorNotes.flush(vectorRelease());
 
     if (retriggerHeldNotesPending.exchange(false))
     {

@@ -130,6 +130,7 @@ struct QuadFilterChainState
     sst::filters::QuadFilterUnitState FU[4];      // 2 filters left and right
     sst::waveshapers::QuadWaveshaperState WSS[2]; // 1 shaper left and right
 
+    SIMD_M128 bias, biasDC[2], dcRate;
     SIMD_M128 Gain, FB, Mix1, Mix2, Drive;
     SIMD_M128 dGain, dFB, dMix1, dMix2, dDrive;
 

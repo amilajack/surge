@@ -154,6 +154,32 @@ class ADSRModulationSource : public ModulationSource
 
     virtual void process_block() override
     {
+        processBaseEnvelope();
+        if (envstate == s_idle || envstate == s_uberrelease)
+            return;
+        const bool analog = lc[mode].b;
+        const bool draining = analog && (correctAnalogMode ? corr_discharge : _discharge != 0);
+        const int stage = envstate == s_release ? 2 : (envstate == s_decay || draining ? 1 : 0);
+        const int index = adsr->slope[stage].param_id_in_scene;
+        if (!index || lc[index].f == 0)
+            return;
+
+        // Bend the existing curve between its endpoints. The analog capacitor
+        // and the digital phase remain untouched so segment times stay fixed.
+        const auto amount = limit_range(lc[index].f, -1.f, 1.f);
+        float floor = stage == 1 ? limit_range(lc[s].f, 0.f, 1.f) : 0.f;
+        if (analog && !correctAnalogMode)
+            floor *= floor;
+        const float ceiling = stage == 2 ? scalestage : 1.f;
+        if (output > floor && output < ceiling)
+        {
+            const float x = (output - floor) / (ceiling - floor);
+            output += amount * (ceiling - floor) * x * (1.f - x);
+        }
+    }
+
+    void processBaseEnvelope()
+    {
         const bool r_gated = adsr->r.deform_type;
 
         if (lc[mode].b)

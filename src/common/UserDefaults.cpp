@@ -106,6 +106,12 @@ std::string defaultKeyToString(DefaultKey k)
     case DefaultSkinRootType:
         r = "defaultSkinRootType";
         break;
+    case VectorTableView:
+        r = "vectorTableView";
+        break;
+    case VectorKeyColour:
+        r = "vectorKeyColour";
+        break;
     case DefaultZoom:
         r = "defaultZoom";
         break;

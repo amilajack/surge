@@ -261,6 +261,7 @@ class alignas(16) SurgeVoice
 
     struct
     {
+        float biasDC[2];
         float Gain, FB, Mix1, Mix2, OutL, OutR, Out2L, Out2R, Drive, wsLPF, FBlineL, FBlineR;
         float Delay[4][sst::filters::utilities::MAX_FB_COMB +
                        sst::filters::utilities::SincTable::FIRipol_N];

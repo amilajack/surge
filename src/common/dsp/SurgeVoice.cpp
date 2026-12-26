@@ -1435,6 +1435,11 @@ void SurgeVoice::SetQFB(QuadFilterChainState *Q, int e) // Q == 0 means init(ial
     {
         set1f(Q->Gain, e, FBP.Gain);
         set1f(Q->dGain, e, (Gain - FBP.Gain) * BLOCK_SIZE_OS_INV);
+        const auto bias = limit_range(localcopy[scene->waveBias.param_id_in_scene].f, -1.f, 1.f);
+        set1f(Q->bias, e, bias);
+        set1f(Q->dcRate, e, float(2.0 * M_PI * 10.0 / storage->dsamplerate_os));
+        for (int c = 0; c < 2; ++c)
+            set1f(Q->biasDC[c], e, bias == 0 ? 0.f : FBP.biasDC[c]);
         set1f(Q->Drive, e, FBP.Drive);
         set1f(Q->dDrive, e, (Drive - FBP.Drive) * BLOCK_SIZE_OS_INV);
         set1f(Q->FB, e, FBP.FB);
@@ -1559,6 +1564,8 @@ void SurgeVoice::GetQFB()
     }
     FBP.FBlineL = get1f(fbq->FBlineL, fbqi);
     FBP.FBlineR = get1f(fbq->FBlineR, fbqi);
+    for (int c = 0; c < 2; ++c)
+        FBP.biasDC[c] = get1f(fbq->biasDC[c], fbqi);
     FBP.wsLPF = get1f(fbq->wsLPF, fbqi);
 }
 

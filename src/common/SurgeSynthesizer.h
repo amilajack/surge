@@ -25,6 +25,7 @@
 #include "SurgeStorage.h"
 #include "SurgeVoice.h"
 #include "dsp/VectorLiveState.h"
+#include "dsp/VectorNotes.h"
 #include "Effect.h"
 #if SURGE_WEB
 #include "dsp/effects/ConvolutionReloadEdits.h"
@@ -134,6 +135,16 @@ class alignas(16) SurgeSynthesizer
     // for latch mode working in MPE and ignore 23 mode
     void playNote(char channel, char key, char velocity, char detune, int32_t host_noteid = -1,
                   int32_t forceScene = -1);
+    VectorUI::NoteMap vectorNotes;
+    void releaseSoundingNote(char channel, char key, char velocity, int32_t host_noteid = -1);
+    void playSoundingNote(char channel, char key, char velocity, char detune, int32_t host_noteid,
+                          int32_t forceScene, int16_t inputKey);
+    auto vectorRelease()
+    {
+        return [this](int ch, int key, int vel, int32_t id) {
+            releaseSoundingNote(ch, key, vel, id);
+        };
+    }
     void playNoteByFrequency(float freq, char velocity, int32_t id);
     void releaseNote(char channel, char key, char velocity, int32_t host_noteid = -1);
     void chokeNote(int16_t channel, int16_t key, char velocity, int32_t host_noteid = -1);

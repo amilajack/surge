@@ -58,6 +58,19 @@ namespace sdsp = sst::basic_blocks::dsp;
 template <int config, bool A, bool WS, bool B>
 void ProcessFBQuad(QuadFilterChainState &d, fbq_global &g, float *OutL, float *OutR)
 {
+    // Each lane belongs to a different voice. Keep the original zero-bias path
+    // and remove the slow DC component only in lanes with an offset.
+    const auto biased = SIMD_MM(cmpneq_ps)(d.bias, SIMD_MM(setzero_ps)());
+    const bool useBias = SIMD_MM(movemask_ps)(biased) != 0;
+    auto shape = [&](int channel, SIMD_M128 input) {
+        if (!useBias)
+            return g.WSptr(&d.WSS[channel], input, d.Drive);
+        const auto y = g.WSptr(&d.WSS[channel], SIMD_MM(add_ps)(input, d.bias), d.Drive);
+        auto &dc = d.biasDC[channel];
+        dc = SIMD_MM(and_ps)(biased, SIMD_MM(add_ps)(dc, SIMD_MM(mul_ps)(
+                                         d.dcRate, SIMD_MM(sub_ps)(y, dc))));
+        return SIMD_MM(sub_ps)(y, dc);
+    };
     const auto hb_c = SIMD_MM(set1_ps)(0.5f); // If this is changed from 0.5, make sure to change
                                               // this in the code because it is assumed to be half
     const auto one = SIMD_MM(set1_ps)(1.0f);
@@ -77,7 +90,7 @@ void ProcessFBQuad(QuadFilterChainState &d, fbq_global &g, float *OutL, float *O
             {
                 d.wsLPF = SIMD_MM(mul_ps)(hb_c, SIMD_MM(add_ps)(d.wsLPF, SIMD_MM(and_ps)(mask, x)));
                 d.Drive = SIMD_MM(add_ps)(d.Drive, d.dDrive);
-                x = g.WSptr(&d.WSS[0], d.wsLPF, d.Drive);
+                x = shape(0, d.wsLPF);
             }
 
             if (A || WS)
@@ -117,7 +130,7 @@ void ProcessFBQuad(QuadFilterChainState &d, fbq_global &g, float *OutL, float *O
             {
                 d.wsLPF = SIMD_MM(mul_ps)(hb_c, SIMD_MM(add_ps)(d.wsLPF, SIMD_MM(and_ps)(mask, x)));
                 d.Drive = SIMD_MM(add_ps)(d.Drive, d.dDrive);
-                x = g.WSptr(&d.WSS[0], d.wsLPF, d.Drive);
+                x = shape(0, d.wsLPF);
             }
 
             if (A || WS)
@@ -159,7 +172,7 @@ void ProcessFBQuad(QuadFilterChainState &d, fbq_global &g, float *OutL, float *O
             {
                 d.wsLPF = SIMD_MM(mul_ps)(hb_c, SIMD_MM(add_ps)(d.wsLPF, SIMD_MM(and_ps)(mask, x)));
                 d.Drive = SIMD_MM(add_ps)(d.Drive, d.dDrive);
-                x = g.WSptr(&d.WSS[0], d.wsLPF, d.Drive);
+                x = shape(0, d.wsLPF);
             }
 
             if (A || WS)
@@ -210,7 +223,7 @@ void ProcessFBQuad(QuadFilterChainState &d, fbq_global &g, float *OutL, float *O
             {
                 d.wsLPF = SIMD_MM(mul_ps)(hb_c, SIMD_MM(add_ps)(d.wsLPF, SIMD_MM(and_ps)(mask, x)));
                 d.Drive = SIMD_MM(add_ps)(d.Drive, d.dDrive);
-                x = g.WSptr(&d.WSS[0], d.wsLPF, d.Drive);
+                x = shape(0, d.wsLPF);
             }
 
             d.Gain = SIMD_MM(add_ps)(d.Gain, d.dGain);
@@ -236,7 +249,7 @@ void ProcessFBQuad(QuadFilterChainState &d, fbq_global &g, float *OutL, float *O
             {
                 d.wsLPF = SIMD_MM(mul_ps)(hb_c, SIMD_MM(add_ps)(d.wsLPF, SIMD_MM(and_ps)(mask, x)));
                 d.Drive = SIMD_MM(add_ps)(d.Drive, d.dDrive);
-                x = g.WSptr(&d.WSS[0], d.wsLPF, d.Drive);
+                x = shape(0, d.wsLPF);
             }
 
             if (B)
@@ -280,7 +293,7 @@ void ProcessFBQuad(QuadFilterChainState &d, fbq_global &g, float *OutL, float *O
             {
                 d.wsLPF = SIMD_MM(mul_ps)(hb_c, SIMD_MM(add_ps)(d.wsLPF, x));
                 d.Drive = SIMD_MM(add_ps)(d.Drive, d.dDrive);
-                x = g.WSptr(&d.WSS[0], SIMD_MM(and_ps)(mask, d.wsLPF), d.Drive);
+                x = shape(0, SIMD_MM(and_ps)(mask, d.wsLPF));
             }
 
             d.Gain = SIMD_MM(add_ps)(d.Gain, d.dGain);
@@ -308,8 +321,8 @@ void ProcessFBQuad(QuadFilterChainState &d, fbq_global &g, float *OutL, float *O
             if (WS)
             {
                 d.Drive = SIMD_MM(add_ps)(d.Drive, d.dDrive);
-                x = g.WSptr(&d.WSS[0], SIMD_MM(and_ps)(mask, x), d.Drive);
-                y = g.WSptr(&d.WSS[1], SIMD_MM(and_ps)(mask, y), d.Drive);
+                x = shape(0, SIMD_MM(and_ps)(mask, x));
+                y = shape(1, SIMD_MM(and_ps)(mask, y));
             }
 
             d.Mix1 = SIMD_MM(add_ps)(d.Mix1, d.dMix1);
@@ -349,8 +362,8 @@ void ProcessFBQuad(QuadFilterChainState &d, fbq_global &g, float *OutL, float *O
             if (WS)
             {
                 d.Drive = SIMD_MM(add_ps)(d.Drive, d.dDrive);
-                x = g.WSptr(&d.WSS[0], SIMD_MM(and_ps)(mask, x), d.Drive);
-                y = g.WSptr(&d.WSS[1], SIMD_MM(and_ps)(mask, y), d.Drive);
+                x = shape(0, SIMD_MM(and_ps)(mask, x));
+                y = shape(1, SIMD_MM(and_ps)(mask, y));
             }
 
             if (A || WS)

@@ -358,3 +358,30 @@ TEST_CASE("Vector monitor publishes active voices only while subscribed", "[voic
         s->process();
     CHECK_FALSE(s->liveMonitor.snapshots.consume(state));
 }
+
+TEST_CASE("Vector transposes before synthesis and releases by input key", "[voice][vector]")
+{
+    auto s = surgeOnSine();
+    auto &p = s->storage.getPatch();
+    p.inputTranspose.val.i = 12;
+    s->playNote(0, 60, 100, 0, 101);
+    s->process();
+    REQUIRE(s->voices[0].size() == 1);
+    auto *v = *s->voices[0].begin();
+    CHECK(v->state.key == 72);
+    CHECK(v->originating_host_key == 60);
+    p.inputTranspose.val.i = -12;
+    s->releaseNote(0, 60, 0, 101);
+    CHECK_FALSE(v->state.gate);
+
+    p.chordLatch.val.b = true;
+    s->playNote(0, 64, 100, 0, 102);
+    s->releaseNoteByHostNoteID(102, 0);
+    CHECK(s->getNonReleasedVoices(0) == 1);
+    s->playNote(0, 67, 100, 0, 103);
+    CHECK(s->getNonReleasedVoices(0) == 1);
+    s->releaseNote(0, 67, 0, 103);
+    p.chordLatch.val.b = false;
+    s->process();
+    CHECK(s->getNonReleasedVoices(0) == 0);
+}

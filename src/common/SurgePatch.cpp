@@ -144,6 +144,14 @@ SurgePatch::SurgePatch(SurgeStorage *storage)
         effectMix[i].val_default.f = 1.f;
     }
 
+    param_ptr.push_back(inputTranspose.assign(p_id.next(), 0, "vector_transpose", "Transpose",
+        "global/transpose", ct_pitch_octave, "vector_transpose", 0, 0, 0, cg_GLOBAL, 0, false, kHide));
+    inputTranspose.val_min.i = -48;
+    inputTranspose.val_max.i = 48;
+    inputTranspose.val_default.i = 0;
+    param_ptr.push_back(chordLatch.assign(p_id.next(), 0, "vector_latch", "Chord Latch",
+        "global/latch", ct_bool, "vector_latch", 0, 0, 0, cg_GLOBAL, 0, false, kHide));
+
     ParameterIDCounter::promise_t globparams_promise = p_id.tail;
     ParameterIDCounter::promise_t scene_start_promise[n_scenes];
 
@@ -670,6 +678,13 @@ SurgePatch::SurgePatch(SurgeStorage *storage)
         append(part.sceneLimit, "vector_scene_limit", "Scene Limit", ct_polylimit, false);
         part.sceneLimit.val_min.i = 0;
         part.sceneLimit.val_default.i = 0;
+        append(part.waveBias, "vector_bias", "Bias", ct_percent_bipolar, true);
+        const char *stages[] = {"Attack", "Decay", "Release"};
+        for (int env = 0; env < 2; ++env)
+            for (int stage = 0; stage < 3; ++stage)
+                append(part.adsr[env].slope[stage], fmt::format("vector_curve_{}_{}", env, stage),
+                       fmt::format("{} {} Curve", env ? "Filter" : "Amp", stages[stage]),
+                       ct_percent_bipolar, true);
     }
 
     param_ptr.push_back(
