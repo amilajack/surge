@@ -385,3 +385,161 @@ TEST_CASE("Vector transposes before synthesis and releases by input key", "[voic
     s->process();
     CHECK(s->getNonReleasedVoices(0) == 0);
 }
+
+TEST_CASE("Vector oscillator power clears the signal and recovers on a held note", "[voice][vector]")
+{
+    auto synth = surgeOnSine();
+    auto &scene = synth->storage.getPatch().scene[0];
+    auto rms = [&]() {
+        double energy = 0;
+        for (int block = 0; block < 320; ++block)
+        {
+            synth->process();
+            if (block >= 192)
+                for (auto v : synth->output[0])
+                    energy += v * v;
+        }
+        return std::sqrt(energy / (128 * BLOCK_SIZE));
+    };
+    synth->playNote(0, 69, 110, 0);
+    const auto playing = rms();
+    REQUIRE(playing > .001);
+    scene.oscillatorOff[0].val.b = true;
+    CHECK(rms() < playing * .001);
+    scene.oscillatorOff[0].val.b = false;
+    CHECK(rms() > playing * .9);
+    synth->releaseNote(0, 69, 0);
+}
+
+TEST_CASE("Vector bypass keeps slot switches and dry mix transparent", "[fx][vector]")
+{
+    for (auto type : {fxt_distortion, fxt_conditioner})
+    {
+        CAPTURE(type);
+        auto synth = surgeOnSine();
+        auto &patch = synth->storage.getPatch();
+        setFX(synth, fxslot_ains1, type);
+        patch.fx_disable.val.i = 1 << fxslot_ains2;
+        patch.effectMix[fxslot_ains1].val.f = 0.f;
+        synth->playNote(0, 69, 110, 0);
+        // A sustained sine has almost constant energy across these windows.
+        auto power = [&]() {
+            double energy = 0;
+            for (int block = 0; block < 512; ++block)
+            {
+                synth->process();
+                if (block >= 256)
+                    for (float sample : synth->output[0])
+                        energy += sample * sample;
+            }
+            return energy;
+        };
+        const auto dry = power();
+        REQUIRE(dry > .001);
+        patch.effectMix[fxslot_ains1].val.f = 1.f;
+        patch.sectionBypass[0].val.b = true;
+        CHECK(power() == Catch::Approx(dry).epsilon(.01));
+        patch.sectionBypass[0].val.b = false;
+        CHECK(patch.fx_disable.val.i == (1 << fxslot_ains2));
+        CHECK(std::isfinite(power()));
+        CHECK(patch.fx_disable.val.i == (1 << fxslot_ains2));
+        synth->releaseNote(0, 69, 0);
+    }
+}
+
+TEST_CASE("Vector FM trims and bias are audible and modulation targets", "[voice][vector]")
+{
+    auto synth = surgeOnSine();
+    auto &scene = synth->storage.getPatch().scene[0];
+    for (auto *p : {&scene.waveBias, &scene.fmInput[0], &scene.fmInput[1], &scene.adsr[0].slope[0],
+                    &scene.adsr[0].slope[1], &scene.adsr[0].slope[2]})
+    {
+        CAPTURE(p->get_storage_name());
+        REQUIRE(synth->isValidModulation(p->id, ms_modwheel));
+        synth->setModDepth01(p->id, ms_modwheel, 0, 0, .25f);
+        CHECK(synth->getModDepth01(p->id, ms_modwheel, 0, 0) == Catch::Approx(.25f));
+        synth->setModDepth01(p->id, ms_modwheel, 0, 0, 0.f);
+    }
+    // Compare a sine's energy in the fundamental before and after each edit.
+    auto fundamental = [&]() {
+        double real = 0, imag = 0, energy = 0;
+        for (int block = 0; block < 384; ++block)
+        {
+            synth->process();
+            if (block < 128)
+                continue;
+            for (int j = 0; j < BLOCK_SIZE; ++j)
+            {
+                const double angle = (block * BLOCK_SIZE + j) * 440. * 2. * std::acos(-1.) / 44100.;
+                const double v = synth->output[0][j];
+                real += std::cos(angle) * v;
+                imag += std::sin(angle) * v;
+                energy += v * v;
+            }
+        }
+        REQUIRE(energy > .001);
+        return (real * real + imag * imag) / (energy * 128 * BLOCK_SIZE);
+    };
+    SECTION("FM")
+    {
+        scene.fm_switch.val.i = fm_3to2to1;
+        // Separate the modulation sidebands from the carrier and each other.
+        scene.osc[1].pitch.val.f = 7.f;
+        scene.osc[2].pitch.val.f = -5.f;
+        scene.fm_depth.val.f = 0.f;
+        synth->playNote(0, 69, 110, 0);
+        const auto cascade = fundamental();
+        scene.fmInput[1].val.f = -36.f;
+        const auto pair = fundamental();
+        scene.fmInput[0].val.f = -36.f;
+        const auto single = fundamental();
+        CHECK(std::abs(pair - cascade) > .005);
+        CHECK(std::abs(single - pair) > .005);
+    }
+    SECTION("Bias")
+    {
+        scene.wsunit.type.val.i = 1;
+        scene.wsunit.drive.val.f = 12.f;
+        synth->playNote(0, 69, 110, 0);
+        const auto reference = fundamental();
+        scene.waveBias.val.f = .65f;
+        CHECK(std::abs(reference - fundamental()) > .005);
+    }
+    synth->releaseNote(0, 69, 0);
+}
+
+TEST_CASE("Vector envelope curvature changes both live envelopes in either mode", "[voice][vector]")
+{
+    for (bool analog : {false, true})
+    {
+        CAPTURE(analog);
+        auto synth = surgeOnSine();
+        auto &scene = synth->storage.getPatch().scene[0];
+        for (auto &env : scene.adsr)
+        {
+            env.mode.val.b = analog;
+            env.a.val.f = -1.f;
+            env.d.val.f = -1.f;
+            env.s.val.f = .5f;
+            env.r.val.f = -1.f;
+        }
+        // Trigger both envelopes together. With identical timings, the curved
+        // amp envelope should rise above the neutral filter envelope.
+        scene.adsr[0].slope[0].val.f = .75f;
+        synth->liveMonitor.enabled = true;
+        synth->playNote(0, 69, 110, 0);
+        VectorUI::LiveState state{};
+        float difference = 0;
+        for (int block = 0; block < 250; ++block)
+        {
+            synth->process();
+            if (synth->liveMonitor.snapshots.consume(state) && state.frame.count)
+            {
+                auto &voice = state.voices[0];
+                difference = std::max(difference, voice.amp.level - voice.filter.level);
+            }
+        }
+        CHECK(difference > .05f);
+        synth->releaseNote(0, 69, 0);
+    }
+}
