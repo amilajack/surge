@@ -179,10 +179,10 @@ class SurgeWclap final : public Surge::Web::EngineCore::Listener
     // desktop editor reads the synth's meters at every idle.
     static constexpr uint32_t telemetryHz{60};
     uint32_t framesSinceTelemetry{0};
-    // The window in CSS pixels, and the editor's size at 100 % zoom (Surge's 913 x 569,
+    // The window in CSS pixels, and the editor's size at 100 % zoom (Surge's 1440 x 924,
     // taller with the virtual keyboard), which sizes are snapped to.
-    uint32_t width{913}, height{569};
-    uint32_t baseWidth{913}, baseHeight{569};
+    uint32_t width{1440}, height{924};
+    uint32_t baseWidth{1440}, baseHeight{924};
     double guiScale{0}; // clap.gui set_scale; 0 follows the device pixel ratio
     std::vector<float> pageValues; // what the page shows, by ParamTable index
     // Structural edits the page made as Delta frames and as complete states.
@@ -573,6 +573,7 @@ class SurgeWclap final : public Surge::Web::EngineCore::Listener
             return CLAP_PROCESS_ERROR;
         RandomScope scope(random);
         auto &s = synth();
+        s.liveMonitor.enabled.store(pageOpen && guiVisible, std::memory_order_relaxed);
         // The main output, then the scene outputs the host connected (stereo, as the
         // desktop plug-in's buses; SurgeSynthProcessor::isBusesLayoutSupported).
         Bus buses[3];
@@ -932,6 +933,15 @@ class SurgeWclap final : public Surge::Web::EngineCore::Listener
         frame.put(telemetry);
         if (!send(frame.bytes))
             return;
+        VectorUI::LiveState live;
+        if (s.liveMonitor.snapshots.consume(live))
+        {
+            const size_t size = sizeof(live.frame) + live.frame.count * sizeof(VectorUI::Voice);
+            Protocol::Writer packet(Protocol::Live, size);
+            packet.append(&live, size);
+            if (!send(packet.bytes))
+                return;
+        }
         if (scopeSubscribed)
         {
             auto audio = s.storage.audioOut.popall();

@@ -46,8 +46,8 @@ static inline int _stricmp(const char *s1, const char *s2) { return strcasecmp(s
 #error You must compile with -DSURGE_COMPILE_BLOCK_SIZE=32 (or whatnot)
 #endif
 
-const int BASE_WINDOW_SIZE_X = 913;
-const int BASE_WINDOW_SIZE_Y = 569;
+const int BASE_WINDOW_SIZE_X = 1440;
+const int BASE_WINDOW_SIZE_Y = 924;
 const int NAMECHARS = 64;
 const int BLOCK_SIZE = SURGE_COMPILE_BLOCK_SIZE;
 const int OSC_OVERSAMPLING = 2;

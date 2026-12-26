@@ -156,8 +156,8 @@ const int FIRoffsetI16 = FIRipolI16_N >> 1;
 
 const int ff_revision = 31;
 
-const int n_scene_params = 273;
-const int n_global_params = 11 + n_fx_slots * (n_fx_params + 1); // each param plus a type
+const int n_scene_params = 273 + 6; // Vector FM input, oscillator bypass and scene polyphony
+const int n_global_params = 11 + n_fx_slots * (n_fx_params + 1) + 4 + n_fx_slots;
 const int n_global_postparams = 1;
 const int n_total_params = n_global_params + 2 * n_scene_params + n_global_postparams;
 const int n_scenes = 2;
@@ -868,6 +868,7 @@ struct SurgeSceneStorage
     // dump to HTML will break.
     Parameter pitch, octave;
     Parameter fm_depth, fm_switch;
+    Parameter fmInput[2], oscillatorOff[3], sceneLimit;
     Parameter drift, noise_colour, keytrack_root;
     Parameter osc_solo;
     // TODO: in XT2 add osc4-6 params after osc3, not at the end!
@@ -1379,6 +1380,7 @@ class SurgePatch
     Parameter volume;
     Parameter polylimit;
     Parameter fx_bypass, fx_disable;
+    Parameter sectionBypass[4], effectMix[n_fx_slots];
     Parameter character;
 
     StepSequencerStorage stepsequences[n_scenes][n_lfos];

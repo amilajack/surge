@@ -135,6 +135,7 @@ template <> inline int keyCodeFromString<juce::KeyPress>(const std::string &s)
 
 #include "SurgeGUIEditorKeyboardActions.h"
 
+namespace VectorUI { class Panel; }
 class SurgeGUIEditor : public Surge::GUI::IComponentTagValue::Listener,
                        public SurgeStorage::ErrorListener,
                        public juce::KeyListener,
@@ -146,6 +147,10 @@ class SurgeGUIEditor : public Surge::GUI::IComponentTagValue::Listener,
     virtual ~SurgeGUIEditor();
 
     std::unique_ptr<Surge::Widgets::MainFrame> frame;
+    friend class VectorUI::Panel;
+    std::unique_ptr<VectorUI::Panel> vectorPanel;
+    juce::TextButton returnToVector{"Vector"};
+    void showVectorControls(bool);
 
     std::atomic<int> errorItemCount{0};
     std::deque<std::tuple<std::string, std::string, SurgeStorage::ErrorType>> errorItems;

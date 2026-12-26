@@ -128,6 +128,8 @@ extern "C" void surge_file_dialog_deferred_done(int token, int ok, const char *m
 #include "AccessibleAnnouncementWin.h"
 #endif
 
+#include "VectorPanel.h"
+
 const int yofs = 10;
 
 using namespace std;
@@ -593,8 +595,18 @@ SurgeGUIEditor::~SurgeGUIEditor()
 
 void SurgeGUIEditor::forceLFODisplayRebuild() { lfoDisplay->repaint(); }
 
+void SurgeGUIEditor::showVectorControls(bool show)
+{
+    vectorPanel->setVisible(show);
+    returnToVector.setVisible(!show);
+    if (show)
+        vectorPanel->reset();
+}
+
 void SurgeGUIEditor::idle()
 {
+    if (vectorPanel && editor_open)
+        vectorPanel->tick();
     if (!synth)
     {
         return;
@@ -2510,6 +2522,18 @@ void SurgeGUIEditor::openOrRecreateEditor()
         }
     }
 
+    if (!vectorPanel)
+    {
+        vectorPanel = std::make_unique<VectorUI::Panel>(*this, *synth);
+        returnToVector.onClick = [this] { showVectorControls(true); };
+        returnToVector.setBounds(930, 10, 90, 32);
+        frame->addChildComponent(returnToVector);
+    }
+    vectorPanel->setBounds(0, 0, BASE_WINDOW_SIZE_X, BASE_WINDOW_SIZE_Y);
+    frame->addAndMakeVisible(*vectorPanel);
+    vectorPanel->toFront(false);
+    showVectorControls(true);
+
     // Finally make sure the Z-order fronting for our overlays is still OK
     std::vector<juce::Component *> frontthese;
     std::vector<juce::Component *> thenFrontThese;
@@ -2580,7 +2604,7 @@ bool SurgeGUIEditor::open(void *parent)
     float fzf = getZoomFactor() / 100.0;
 
     frame = std::make_unique<Surge::Widgets::MainFrame>();
-    frame->setBounds(0, 0, currentSkin->getWindowSizeX(), currentSkin->getWindowSizeY());
+    frame->setBounds(0, 0, BASE_WINDOW_SIZE_X, BASE_WINDOW_SIZE_Y);
     frame->setSurgeGUIEditor(this);
 
     // Comment this in to always start with focus debugger
@@ -3739,8 +3763,8 @@ void SurgeGUIEditor::setZoomFactor(float zf, bool resizeWindow)
             yExtra = SurgeSynthEditor::extraYSpaceForVirtualKeyboard;
         }
 
-        juceEditor->setSize(zff * currentSkin->getWindowSizeX(),
-                            zff * (currentSkin->getWindowSizeY() + yExtra));
+        juceEditor->setSize(zff * BASE_WINDOW_SIZE_X,
+                            zff * (BASE_WINDOW_SIZE_Y + yExtra));
     }
 
     if (frame)
@@ -3938,8 +3962,8 @@ void SurgeGUIEditor::reloadFromSkin()
         frame->setBackground(cbm);
     }
 
-    wsx = currentSkin->getWindowSizeX();
-    wsy = currentSkin->getWindowSizeY();
+    wsx = BASE_WINDOW_SIZE_X;
+    wsy = BASE_WINDOW_SIZE_Y;
 
     float sf = 1;
 
@@ -7302,6 +7326,8 @@ void SurgeGUIEditor::resetComponentTracking()
 
     std::function<void(juce::Component * comp)> rec;
     rec = [this, &rec](juce::Component *comp) {
+        if (comp == vectorPanel.get() || comp == &returnToVector)
+            return;
         bool track = true;
         bool recurse = true;
 

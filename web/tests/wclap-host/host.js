@@ -4,7 +4,7 @@
 // srcdoc frame (opaque origin, no network) built from get_resource. The frame's
 // fetch() of its own files is answered from get_resource through a MessagePort,
 // as a DAW host does. Playwright drives it through globalThis.wclapHost.
-const PLUGIN = 'org.surge-synth-team.surge-xt';
+const PLUGIN = 'com.amilajack.vector';
 const VIRTUAL = 'https://wclap.invalid';
 const CSP = ["default-src 'none'", "script-src 'unsafe-inline' 'unsafe-eval' data: blob:",
   "style-src 'unsafe-inline' data: blob:", 'img-src data: blob:', 'font-src data: blob:', 'media-src data: blob:',
@@ -111,7 +111,7 @@ async function openWindow() {
   const {ok, size, uri} = await call('guiCreate');
   if (!ok) throw new Error('The plug-in has no webview GUI');
   frame = document.createElement('iframe');
-  frame.title = 'Surge XT';
+  frame.title = 'Vector';
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.setAttribute('allow', 'cross-origin-isolated');
   frame.width = size.width;

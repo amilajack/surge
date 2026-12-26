@@ -18,7 +18,7 @@ if(NOT BUILD_TESTING)
   option(BUILD_TESTING "" OFF)
 endif()
 
-project(Surge VERSION 1.4.0 LANGUAGES C CXX)
+project(Vector VERSION 0.1.0 LANGUAGES C CXX)
 
 option(SURGE_ENGINE_ONLY "Build the development engine harness without native products" OFF)
 option(SURGE_WCLAP "Build the single-threaded WCLAP DSP module (Emscripten standalone Wasm, no pthreads)" OFF)
@@ -61,7 +61,7 @@ if(EMSCRIPTEN)
 endif()
 
 # Banner {{{
-message(STATUS "It's Surge XT version ${PROJECT_VERSION}, folks!")
+message(STATUS "It's Vector version ${PROJECT_VERSION}, folks!")
 message(STATUS "CMake build type is ${CMAKE_BUILD_TYPE}.")
 message(STATUS "CMake version is ${CMAKE_VERSION}.")
 message(STATUS "Compiler version is ${CMAKE_CXX_COMPILER_VERSION}.")
@@ -88,7 +88,7 @@ endif()
 # }}}
 
 # Fail on 32 bit except on windows {{{
-option(SURGE_BUILD_32BIT_LINUX "Allow non-working Surge XT builds to run on 32-bit Linux" OFF)
+option(SURGE_BUILD_32BIT_LINUX "Allow non-working Vector builds to run on 32-bit Linux" OFF)
 
 if(${CMAKE_SIZEOF_VOID_P} EQUAL 4 AND NOT EMSCRIPTEN)
   if(WIN32)
@@ -297,7 +297,7 @@ source_group("Surge FX" REGULAR_EXPRESSION "src/common/dsp/effects/")
 source_group("Surge GUI" REGULAR_EXPRESSION "src/surge-xt/gui/")
 source_group("Generated Code" REGULAR_EXPRESSION "version.cpp")
 source_group("Headless" REGULAR_EXPRESSION "src/surge-testrunner/")
-source_group("Surge XT JUCE" REGULAR_EXPRESSION "src/surge-xt/")
+source_group("Vector JUCE" REGULAR_EXPRESSION "src/surge-xt/")
 source_group("Surge FX JUCE" REGULAR_EXPRESSION "src/surge-fx/")
 
 # }}}

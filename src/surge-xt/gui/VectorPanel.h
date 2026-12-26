@@ -1,0 +1,646 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#pragma once
+#include "SurgeXTBinary.h"
+#include "VectorControl.h"
+#include "sst/filters/FilterPlotter.h"
+
+namespace VectorUI
+{
+class Panel final : public juce::Component
+{
+    SurgeGUIEditor &editor;
+    SurgeSynthesizer &engine;
+    juce::MidiKeyboardComponent keys;
+    LiveState live{};
+    std::vector<std::unique_ptr<Control>> controls;
+    std::vector<std::unique_ptr<juce::TextButton>> buttons;
+    using Rect = juce::Rectangle<int>;
+    struct Section
+    {
+        Rect bounds;
+        juce::String label;
+    };
+    std::vector<Section> sections;
+    juce::String status;
+    int page{}, envelope{}, lfo{}, rack{}, filter{};
+    bool pending{};
+    juce::TextButton *patchButton{};
+
+    template <class Function>
+    juce::TextButton *button(Rect r, juce::String name, Function action, bool selected = false)
+    {
+        auto &b = *buttons.emplace_back(std::make_unique<juce::TextButton>(name));
+        b.setTitle(name);
+        b.setColour(juce::TextButton::buttonColourId, selected ? yellow : rail);
+        b.setColour(juce::TextButton::textColourOffId, selected ? black : ink);
+        b.setBounds(r.reduced(1));
+        b.onClick = action;
+        addAndMakeVisible(b);
+        return &b;
+    }
+    void control(Rect r, Parameter &p, juce::String label = {})
+    {
+        if (p.ctrltype == ct_none)
+            return;
+        auto &c = *controls.emplace_back(
+            std::make_unique<Control>(editor, p, label, [this](Parameter &param) {
+                status = juce::String(param.get_full_name()) + "   " + param.get_display();
+                repaint(0, 902, 980, 22);
+            }));
+        c.setBounds(r.reduced(1));
+        addAndMakeVisible(c);
+    }
+    void row(Rect r, std::initializer_list<Parameter *> params)
+    {
+        int i = 0;
+        for (auto *p : params)
+        {
+            auto left = int(i * r.getWidth() / params.size());
+            auto right = int(++i * r.getWidth() / params.size());
+            control({r.getX() + left, r.getY(), right - left, r.getHeight()}, *p);
+        }
+    }
+    void section(Rect r, juce::String label) { sections.push_back({r, label}); }
+    void osc(SurgeSceneStorage &s)
+    {
+        section({0, 46, 94, 398}, "RING");
+        section({1004, 46, 94, 398}, "NOISE");
+        control({0, 105, 94, 80}, s.level_ring_12, "1 × 2");
+        row({0, 189, 94, 26}, {&s.mute_ring_12, &s.solo_ring_12});
+        control({0, 276, 94, 80}, s.level_ring_23, "2 × 3");
+        row({0, 360, 94, 26}, {&s.mute_ring_23, &s.solo_ring_23});
+        control({1004, 100, 94, 80}, s.noise_colour, "Color");
+        control({1004, 190, 94, 80}, s.level_noise, "Level");
+        control({1004, 315, 94, 80}, s.level_pfg, "Pre gain");
+        Parameter *levels[]{&s.level_o1, &s.level_o2, &s.level_o3};
+        for (int i = 0; i < 3; ++i)
+        {
+            int x = 94 + i * 303;
+            auto &o = s.osc[i];
+            section({x, 46, 303, 398}, "OSC " + juce::String(i + 1));
+            control({x + 66, 46, 235, 24}, o.type, "Type");
+            row({x, 72, 302, 27}, {&o.octave, &o.pitch, &o.keytrack, &o.retrigger});
+            for (int k = 0; k < n_osc_params; ++k)
+                control({x + k % 4 * 75, 282 + k / 4 * 80, 75, 80}, o.p[k]);
+            control({x + 225, 362, 75, 80}, *levels[i], "Level");
+        }
+        auto &f = s.filterunit[filter];
+        section({1098, 46, 342, 398}, "");
+        for (int i = 0; i < 2; ++i)
+            button(
+                {1099 + i * 90, 46, 90, 24}, "FILTER " + juce::String(i + 1),
+                [this, i] {
+                    filter = i;
+                    pending = true;
+                },
+                filter == i);
+        row({1098, 71, 342, 25}, {&f.type, &f.subtype});
+        control({1098, 97, 342, 24}, s.filterblock_configuration, "Routing");
+        row({1098, 284, 342, 78},
+            {&f.cutoff, &f.resonance, &f.envmod, &f.keytrack, &s.filter_balance});
+        row({1098, 362, 342, 80}, {&s.wsunit.type, &s.wsunit.drive, &s.feedback, &s.lowcut});
+        section({0, 444, 185, 356}, "MACROS");
+        for (int i = 0; i < 8; ++i)
+        {
+            auto &slider = *macros[i];
+            slider.setBounds(4 + (i % 2) * 90, 473 + (i / 2) * 80, 86, 73);
+            slider.setVisible(true);
+        }
+        section({185, 444, 360, 356}, "");
+        for (int i = 0; i < 2; ++i)
+            button(
+                {186 + i * 110, 444, 110, 26}, i ? "FILTER EG" : "AMP EG",
+                [this, i] {
+                    envelope = i;
+                    pending = true;
+                },
+                envelope == i);
+        auto &e = s.adsr[envelope];
+        control({410, 444, 134, 26}, e.mode, "Mode");
+        row({185, 676, 360, 78}, {&e.a, &e.d, &e.s, &e.r, &s.vca_velsense});
+        row({185, 755, 360, 40}, {&e.a_s, &e.d_s, &e.r_s});
+        section({545, 444, 553, 356}, "");
+        for (int i = 0; i < 12; ++i)
+            button(
+                {546 + i * 46, 444, 46, 26},
+                juce::String(i < 6 ? "V" : "S") + juce::String(1 + i % 6),
+                [this, i] {
+                    lfo = i;
+                    pending = true;
+                },
+                lfo == i);
+        auto &m = s.lfo[lfo];
+        row({546, 471, 550, 26}, {&m.shape, &m.trigmode, &m.unipolar});
+        row({546, 633, 550, 80}, {&m.rate, &m.start_phase, &m.deform, &m.magnitude});
+        row({546, 715, 550, 80}, {&m.delay, &m.attack, &m.hold, &m.decay, &m.sustain, &m.release});
+        section({1098, 444, 342, 356}, "SCENE  /  OUTPUT");
+        row({1098, 473, 342, 28}, {&s.polymode, &s.keytrack_root});
+        row({1098, 514, 342, 86}, {&s.octave, &s.pitch, &s.drift, &s.volume, &s.pan, &s.width});
+        row({1098, 610, 342, 78},
+            {&s.send_level[0], &s.send_level[1], &s.send_level[2], &s.send_level[3]});
+        row({1098, 700, 342, 84}, {&s.fm_switch, &s.fm_depth, &s.portamento});
+    }
+    void mix(SurgeSceneStorage &s)
+    {
+        Parameter *inputs[][4] = {
+            {&s.level_o1, &s.route_o1, &s.mute_o1, &s.solo_o1},
+            {&s.level_o2, &s.route_o2, &s.mute_o2, &s.solo_o2},
+            {&s.level_o3, &s.route_o3, &s.mute_o3, &s.solo_o3},
+            {&s.level_ring_12, &s.route_ring_12, &s.mute_ring_12, &s.solo_ring_12},
+            {&s.level_ring_23, &s.route_ring_23, &s.mute_ring_23, &s.solo_ring_23},
+            {&s.level_noise, &s.route_noise, &s.mute_noise, &s.solo_noise}};
+        const char *names[]{"OSC 1", "OSC 2", "OSC 3", "RING 1 × 2", "RING 2 × 3", "NOISE"};
+        for (int i = 0; i < 6; ++i)
+        {
+            int x = i * 240;
+            section({x, 46, 240, 410}, names[i]);
+            for (int j = 0; j < 4; ++j)
+                control({x + 25, 86 + j * 90, 190, 80}, *inputs[i][j]);
+        }
+        section({0, 456, 720, 344}, "FILTER PATH");
+        row({10, 710, 700, 78}, {&s.fmInput[0], &s.fmInput[1], &s.oscillatorOff[0],
+                                 &s.oscillatorOff[1], &s.oscillatorOff[2]});
+        row({10, 506, 700, 88},
+            {&s.level_pfg, &s.filterblock_configuration, &s.filter_balance, &s.feedback});
+        row({10, 615, 700, 88},
+            {&s.f2_cutoff_is_offset, &s.f2_link_resonance, &s.wsunit.type, &s.wsunit.drive});
+        section({720, 456, 720, 344}, "SCENE OUTPUT");
+        row({730, 506, 700, 88}, {&s.vca_level, &s.vca_velsense, &s.pan, &s.width, &s.volume});
+        row({730, 615, 700, 88},
+            {&s.send_level[0], &s.send_level[1], &s.send_level[2], &s.send_level[3]});
+    }
+    void fx(SurgePatch &patch)
+    {
+        constexpr int order[]{0, 1, 8, 9, 2, 3, 10, 11, 4, 5, 12, 13, 6, 7, 14, 15};
+        const char *groups[]{"SCENE A", "SCENE B", "SENDS", "GLOBAL"};
+        section({0, 46, 232, 754}, "SIGNAL PATH");
+        control({0, 77, 231, 34}, patch.fx_bypass, "Bypass");
+        for (int i = 0; i < 16; ++i)
+        {
+            button(
+                {0, 115 + i * 42, 231, 40},
+                juce::String(groups[i / 4]) + " " + juce::String(i % 4 + 1) + "   " +
+                    patch.fx[order[i]].type.get_display(),
+                [this, i] {
+                    rack = i;
+                    pending = true;
+                },
+                rack == i);
+        }
+        for (int i = 0; i < 6; ++i)
+        {
+            int index = (rack + i) % 16, y = 46 + i * 125;
+            auto &slot = patch.fx[order[index]];
+            section({232, y, 1208, 125},
+                    juce::String(groups[index / 4]) + " " + juce::String(index % 4 + 1));
+            control({233, y + 30, 230, 35}, slot.type, "Effect");
+            if (slot.type.val.i == fxt_distortion || slot.type.val.i == fxt_conditioner)
+                control({233, y + 70, 230, 35}, patch.effectMix[order[index]], "Mix");
+            else
+                control({233, y + 70, 230, 35}, slot.return_level, "Return");
+            for (int k = 0; k < n_fx_params; ++k)
+                control({468 + 80 * k, y + 28, 80, 92}, slot.p[k]);
+        }
+    }
+    std::array<std::unique_ptr<juce::Slider>, 8> macros;
+    std::array<Surge::Widgets::OscillatorWaveformDisplay, 3> waves;
+    struct Curve
+    {
+        juce::Path path;
+        std::vector<float> parameters;
+    };
+    std::array<Curve, 4> curves;
+    void updateCurves()
+    {
+        auto &patch = engine.storage.getPatch();
+        const int sc = editor.current_scene;
+        auto &s = patch.scene[sc];
+        for (int i = 0; i < 2; ++i)
+        {
+            auto &f = s.filterunit[i];
+            auto &curve = curves[i];
+            float cutoff = f.cutoff.val.f;
+            if (i && s.f2_cutoff_is_offset.val.b)
+                cutoff += s.filterunit[0].cutoff.val.f;
+            float res = i && s.f2_link_resonance.val.b ? s.filterunit[0].resonance.val.f
+                                                       : f.resonance.val.f;
+            std::vector<float> params{float(f.type.val.i), float(f.subtype.val.i), cutoff, res,
+                                      s.level_pfg.val.f};
+            if (params == curve.parameters)
+                continue;
+            curve.parameters = std::move(params);
+            curve.path.clear();
+            if (f.type.val.i != 0)
+            {
+                sst::filters::FilterPlotter plotter(12);
+                sst::filters::FilterPlotParameters settings;
+                settings.inputAmplitude *= std::exp2(s.level_pfg.val.f / 18.f);
+                auto data = plotter.plotFilterMagnitudeResponse(
+                    static_cast<sst::filters::FilterType>(f.type.val.i),
+                    static_cast<sst::filters::FilterSubType>(f.subtype.val.i), cutoff, res,
+                    settings);
+                bool start = true;
+                for (size_t k = 0; k < data.first.size(); ++k)
+                {
+                    float hz = data.first[k], db = data.second[k];
+                    if (hz < 20 || hz > 20000 || !std::isfinite(db))
+                        continue;
+                    float x = 1100 + 338 * std::log10(hz / 20.f) / 3.f;
+                    float y = juce::jlimit(124.f, 280.f, 158.f - 2.5f * db);
+                    if (start)
+                        curve.path.startNewSubPath(x, y);
+                    else
+                        curve.path.lineTo(x, y);
+                    start = false;
+                }
+            }
+            repaint(1099, 122, 340, 160);
+        }
+        auto &eg = s.adsr[envelope];
+        auto &lf = s.lfo[lfo];
+        for (int i = 0; i < 2; ++i)
+        {
+            auto &curve = curves[2 + i];
+            std::vector<float> values{float(sc), float(i ? lfo : envelope),
+                                      float(engine.storage.samplerate),
+                                      engine.storage.temposyncratio};
+            pdata local[n_scene_params]{};
+            auto copy = [&](Parameter &p) {
+                local[p.param_id_in_scene] = p.val;
+                values.push_back(p.get_value_f01());
+                values.push_back(p.temposync ? 1.f : 0.f);
+            };
+            if (i)
+                for (auto *p : {&lf.rate, &lf.shape, &lf.start_phase, &lf.magnitude, &lf.deform,
+                                &lf.trigmode, &lf.unipolar, &lf.delay, &lf.hold, &lf.attack,
+                                &lf.decay, &lf.sustain, &lf.release})
+                    copy(*p);
+            else
+                for (auto *p : {&eg.a, &eg.d, &eg.s, &eg.r, &eg.a_s, &eg.d_s, &eg.r_s, &eg.mode})
+                    copy(*p);
+            if (values == curve.parameters)
+                continue;
+            curve.parameters = std::move(values);
+            curve.path.clear();
+            ADSRModulationSource adsr;
+            std::unique_ptr<LFOModulationSource> source;
+            float rate = engine.storage.samplerate / BLOCK_SIZE;
+            float gate = std::exp2(eg.a.val.f) + std::exp2(eg.d.val.f) + .35f;
+            float duration = gate + std::exp2(eg.r.val.f);
+            if (i)
+            {
+                source = std::make_unique<LFOModulationSource>();
+                local[lf.trigmode.param_id_in_scene].i = lm_keytrigger;
+                source->assign(&engine.storage, &lf, local, nullptr, &patch.stepsequences[sc][lfo],
+                               &patch.msegs[sc][lfo], &patch.formulamods[sc][lfo], true);
+                source->setIsVoice(lfo < n_lfos_voice);
+                Surge::Formula::setupEvaluatorStateFrom(source->formulastate, patch, sc);
+                source->attack();
+                duration =
+                    3.f /
+                    std::max(.01f, std::exp2(lf.rate.val.f) *
+                                       (lf.rate.temposync ? engine.storage.temposyncratio : 1.f));
+            }
+            else
+            {
+                adsr.init(&engine.storage, &eg, local, nullptr);
+                adsr.attack();
+            }
+            const int blocks = juce::jlimit(1, 12000, int(rate * duration));
+            for (int j = 0; j <= blocks; ++j)
+            {
+                float v;
+                if (i)
+                {
+                    source->process_block();
+                    v = source->get_output(0) * .5f + .5f;
+                }
+                else
+                {
+                    if (j == int(rate * gate))
+                        adsr.release();
+                    adsr.process_block();
+                    v = adsr.get_output(0);
+                }
+                if (!std::isfinite(v))
+                    continue;
+                float x = (i ? 548.f : 189.f) + (i ? 545.f : 351.f) * j / blocks;
+                float y = (i ? 627.f : 664.f) - juce::jlimit(0.f, 1.f, v) * (i ? 124.f : 185.f);
+                if (j == 0)
+                    curve.path.startNewSubPath(x, y);
+                else
+                    curve.path.lineTo(x, y);
+            }
+            repaint(185, 470, 913, 206);
+        }
+    }
+    int matrixPage{};
+    std::vector<std::unique_ptr<juce::Slider>> cells;
+    void matrix()
+    {
+        section({0, 46, 1440, 754}, "MODULATION MATRIX");
+        button({1140, 46, 140, 26}, "Routing list",
+               [this] { editor.showOverlay(SurgeGUIEditor::MODULATION_EDITOR); });
+        constexpr int perPage = 10;
+        auto &patch = engine.storage.getPatch();
+        std::vector<Parameter *> targets;
+        for (auto *p : patch.param_ptr)
+            if (p->ctrltype != ct_none && (!p->scene || p->scene == editor.current_scene + 1) &&
+                engine.isValidModulation(p->id, ms_slfo1))
+                targets.push_back(p);
+        int last = std::max(0, (int(targets.size()) - 1) / perPage);
+        matrixPage = std::min(matrixPage, last);
+        button({1280, 46, 75, 26}, "Previous", [this] {
+            matrixPage = std::max(0, matrixPage - 1);
+            pending = true;
+        });
+        button({1355, 46, 84, 26}, "Next", [this, last] {
+            matrixPage = std::min(last, matrixPage + 1);
+            pending = true;
+        });
+        for (int col = 0; col < perPage && matrixPage * perPage + col < int(targets.size()); ++col)
+        {
+            auto *p = targets[matrixPage * perPage + col];
+            int x = 190 + 125 * col;
+            control({x, 75, 124, 73}, *p);
+            for (int j = 0; j < 26; ++j)
+            {
+                auto ms = modsources(ms_velocity + j);
+                if (!engine.isValidModulation(p->id, ms))
+                    continue;
+                auto &cell = *cells.emplace_back(std::make_unique<juce::Slider>());
+                cell.setSliderStyle(juce::Slider::LinearBar);
+                cell.setRange(-1, 1, .001);
+                cell.setColour(juce::Slider::trackColourId, mint.withAlpha(.5f));
+                cell.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 65, 21);
+                cell.setDoubleClickReturnValue(true, 0);
+                int sc = editor.current_scene;
+                cell.setTitle(
+                    juce::String(ModulatorName::modulatorName(&engine.storage, ms, false, sc)) +
+                    " to " + p->get_full_name());
+                cell.setValue(engine.getModDepth01(p->id, ms, sc, 0), juce::dontSendNotification);
+                cell.onDragStart = [this, p, ms, sc] {
+                    editor.undoManager()->pushModulationChange(
+                        p->id, p, ms, sc, 0, engine.getModDepth01(p->id, ms, sc, 0),
+                        engine.isModulationMuted(p->id, ms, sc, 0));
+                };
+                cell.onValueChange = [this, p, ms, sc, &cell] {
+                    engine.setModDepth01(p->id, ms, sc, 0, float(cell.getValue()));
+                    engine.storage.getPatch().isDirty = true;
+                };
+                cell.setBounds(x, 150 + j * 25, 123, 23);
+                addAndMakeVisible(cell);
+            }
+        }
+    }
+    void rebuild()
+    {
+        pending = false;
+        buttons.clear();
+        controls.clear();
+        cells.clear();
+        sections.clear();
+        for (auto &m : macros)
+            m->setVisible(false);
+        for (auto &wave : waves)
+            wave.setVisible(false);
+        auto &p = engine.storage.getPatch();
+        int sc = editor.current_scene;
+        auto &s = p.scene[sc];
+        const char *tabs[]{"Osc", "Mix", "FX", "Matrix", "Global"};
+        for (int i = 0; i < 5; ++i)
+            button(
+                {108 + i * 57, 4, 57, 36}, tabs[i],
+                [this, i] {
+                    page = i;
+                    pending = true;
+                },
+                page == i);
+        patchButton =
+            button({404, 4, 225, 36}, p.name, [this] { editor.patchSelector->showClassicMenu(); });
+        button({630, 4, 34, 36}, "<", [this] { editor.loadPatchWithDirtyCheck(false, false); });
+        button({665, 4, 34, 36}, ">", [this] { editor.loadPatchWithDirtyCheck(true, false); });
+        button({700, 4, 60, 36}, "Save",
+               [this] { editor.showOverlay(SurgeGUIEditor::SAVE_PATCH); });
+        button({765, 4, 56, 36}, "Undo", [this] { editor.undoManager()->undo(); });
+        button({822, 4, 56, 36}, "Redo", [this] { editor.undoManager()->redo(); });
+        for (int i = 0; i < 2; ++i)
+            button(
+                {885 + i * 67, 4, 65, 36}, i ? "Scene B" : "Scene A",
+                [this, i] { editor.changeSelectedScene(i); }, sc == i);
+        control({1021, 4, 136, 36}, p.scenemode, "Mode");
+        control({1158, 4, 104, 36}, p.polylimit, "Poly");
+        control({1263, 4, 124, 36}, p.volume, "Main");
+        button({1390, 4, 47, 36}, "More", [this] { editor.showVectorControls(false); });
+        switch (page)
+        {
+        case 0:
+            osc(s);
+            for (int i = 0; i < 3; ++i)
+            {
+                auto &w = waves[i];
+                w.setBounds(95 + i * 303, 101, 300, 179);
+                w.setSkin(editor.currentSkin, editor.bitmapStore);
+                w.setStorage(&engine.storage);
+                w.setOscStorage(&s.osc[i]);
+                w.setSurgeGUIEditor(&editor);
+                w.onOscillatorTypeChanged();
+                w.setTitle("Oscillator " + juce::String(i + 1) + " waveform");
+                w.setVisible(true);
+            }
+            break;
+        case 1:
+            mix(s);
+            break;
+        case 2:
+            fx(p);
+            break;
+        case 3:
+            matrix();
+            break;
+        case 4:
+            section({0, 46, 720, 754}, "GLOBAL");
+            row({12, 100, 695, 80},
+                {&p.character, &p.scenemode, &p.splitpoint, &p.polylimit, &p.volume});
+            row({12, 200, 695, 80}, {&s.polymode, &s.pbrange_dn, &s.pbrange_up, &s.keytrack_root});
+            section({0, 310, 720, 490}, "VECTOR ENGINE");
+            row({12, 350, 695, 80}, {&s.fmInput[0], &s.fmInput[1], &s.sceneLimit});
+            row({12, 455, 695, 80},
+                {&s.oscillatorOff[0], &s.oscillatorOff[1], &s.oscillatorOff[2]});
+            row({12, 565, 695, 80}, {&p.sectionBypass[0], &p.sectionBypass[1], &p.sectionBypass[2],
+                                     &p.sectionBypass[3]});
+            section({720, 46, 720, 754}, "EDITORS");
+            int overlayY = 90;
+            for (auto entry :
+                 std::initializer_list<std::pair<const char *, SurgeGUIEditor::OverlayTags>>{
+                     {"Tuning", SurgeGUIEditor::TUNING_EDITOR},
+                     {"Formula", SurgeGUIEditor::FORMULA_EDITOR},
+                     {"Wavetable script", SurgeGUIEditor::WTS_EDITOR},
+                     {"MSEG", SurgeGUIEditor::MSEG_EDITOR},
+                     {"Oscilloscope", SurgeGUIEditor::OSCILLOSCOPE},
+                     {"Shortcuts", SurgeGUIEditor::KEYBINDINGS_EDITOR}})
+                button({734, (overlayY += 60) - 60, 680, 48}, entry.first,
+                       [this, entry] { editor.showOverlay(entry.second); });
+            break;
+        }
+        button({2, 804, 115, 28}, "Tuning",
+               [this] { editor.showOverlay(SurgeGUIEditor::TUNING_EDITOR); });
+        button({118, 804, 116, 28}, "Scope",
+               [this] { editor.showOverlay(SurgeGUIEditor::OSCILLOSCOPE); });
+        control({240, 804, 180, 28}, p.splitpoint, "Split");
+        control({1100, 804, 165, 28}, s.keytrack_root, "Keytrack");
+        control({1266, 804, 172, 28}, s.portamento, "Portamento");
+        repaint();
+    }
+
+  public:
+    Panel(SurgeGUIEditor &e, SurgeSynthesizer &s)
+        : editor(e), engine(s), keys(e.juceEditor->processor.midiKeyboardState,
+                                     juce::MidiKeyboardComponent::horizontalKeyboard)
+    {
+        setOpaque(true);
+        setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
+        for (int i = 0; i < 8; ++i)
+        {
+            macros[i] = std::make_unique<juce::Slider>();
+            auto &m = *macros[i];
+            m.setTitle("Macro " + juce::String(i + 1));
+            m.setSliderStyle(juce::Slider::RotaryVerticalDrag);
+            m.setRange(0, 1, .001);
+            m.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 82, 18);
+            m.setColour(juce::Slider::rotarySliderFillColourId, yellow);
+            m.onDragStart = [this, i] { editor.juceEditor->beginMacroEdit(i); };
+            m.onDragEnd = [this, i] { editor.juceEditor->endMacroEdit(i); };
+            m.onValueChange = [this, i] {
+                editor.juceEditor->processor.macrosById[i]->setValueNotifyingHost(
+                    float(macros[i]->getValue()));
+            };
+            addChildComponent(m);
+        }
+        for (auto &wave : waves)
+            addChildComponent(wave);
+        keys.setColour(juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour(0xff414145));
+        keys.setColour(juce::MidiKeyboardComponent::blackNoteColourId, black);
+        keys.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, yellow);
+        keys.setColour(juce::MidiKeyboardComponent::textLabelColourId, ink);
+        keys.setAvailableRange(24, 96);
+        keys.setKeyWidth(1440.f / 43);
+        keys.setBounds(0, 833, 1440, 68);
+        addAndMakeVisible(keys);
+    }
+    void reset()
+    {
+        for (auto &curve : curves)
+            curve.parameters.clear();
+        pending = true;
+    }
+    void tick()
+    {
+        if (!isVisible())
+            return;
+        if (pending || !patchButton)
+            rebuild();
+
+        if (patchButton->getButtonText() != juce::String(engine.storage.getPatch().name))
+            patchButton->setButtonText(engine.storage.getPatch().name);
+        for (auto &c : controls)
+            c->refresh();
+        for (int i = 0; i < 8; ++i)
+            if (!macros[i]->isMouseButtonDown())
+                macros[i]->setValue(engine.getMacroParameterTarget01(i),
+                                    juce::dontSendNotification);
+        if (page == 0)
+            updateCurves();
+        if (engine.liveMonitor.snapshots.consume(live))
+        {
+            repaint(420, 801, 680, 31);
+            repaint(980, 902, 460, 22);
+            if (page == 0)
+            {
+                repaint(186, 472, 358, 200);
+                repaint(546, 497, 551, 135);
+                repaint(1099, 122, 340, 160);
+            }
+        }
+    }
+    void paint(juce::Graphics &g) override
+    {
+        g.fillAll(black);
+        text(g, {0, 0, 108, 44}, "Vector");
+        for (auto &section : sections)
+        {
+            g.setColour(panel);
+            g.fillRect(section.bounds.reduced(1));
+            auto r = section.bounds.withHeight(24);
+            g.setColour(rail);
+            g.fillRect(r.reduced(1));
+            text(g, r.reduced(7, 0), section.label, ink, juce::Justification::centredLeft);
+        }
+        if (page == 3)
+            for (int j = 0; j < 26; ++j)
+                text(g, {4, 150 + j * 25, 180, 23},
+                     ModulatorName::modulatorName(&engine.storage, modsources(ms_velocity + j),
+                                                  false, editor.current_scene));
+        if (page == 0)
+        {
+            for (int i = 0; i < 2; ++i)
+            {
+                Rect r = i ? Rect{546, 497, 551, 135} : Rect{186, 472, 358, 200};
+                g.setColour(black);
+                g.fillRect(r);
+                g.setColour(i ? mint : yellow);
+                g.strokePath(curves[i + 2].path, juce::PathStrokeType(1.6f));
+                for (unsigned j = 0; j < live.frame.count; ++j)
+                {
+                    const auto &v = live.voices[j];
+                    if (v.scene != editor.current_scene)
+                        continue;
+                    const auto &eg = envelope ? v.filter : v.amp;
+                    float phase =
+                        i ? (lfo < 6 ? v.lfo[lfo] : live.frame.scenes[v.scene].lfo[lfo - 6])
+                          : eg.phase;
+                    float level = i ? .5f : eg.level;
+                    g.setColour(i ? mint : yellow);
+                    g.fillEllipse(r.getX() + phase * (r.getWidth() - 6),
+                                  r.getY() + (1 - level) * (r.getHeight() - 6), 6, 6);
+                }
+            }
+            g.setColour(black);
+            g.fillRect(1099, 122, 340, 160);
+            for (int f = 0; f < 2; ++f)
+            {
+                g.setColour(f ? mint : yellow);
+                g.strokePath(curves[f].path, juce::PathStrokeType(1.6f));
+            }
+            for (unsigned j = 0; j < live.frame.count; ++j)
+            {
+                auto &v = live.voices[j];
+                if (v.scene != editor.current_scene)
+                    continue;
+                for (int f = 0; f < 2; ++f)
+                {
+                    g.setColour(f ? mint : yellow);
+                    float x =
+                        1100 +
+                        338 * juce::jlimit(0.f, 1.f,
+                                           std::log10(22.f * std::exp2(v.cutoff[f] / 12.f)) / 3.f);
+                    g.drawVerticalLine(int(x), 128, 280);
+                }
+            }
+        }
+        juce::String held;
+        for (unsigned j = 0; j < live.frame.count; ++j)
+            if (live.voices[j].gate)
+                held +=
+                    juce::MidiMessage::getMidiNoteName(live.voices[j].key, true, true, 4) + "  ";
+        text(g, {421, 802, 675, 30}, held, yellow);
+        text(g, {4, 902, 972, 22}, status, muted, juce::Justification::centredLeft);
+        text(g, {980, 902, 456, 22},
+             "Voices  " + juce::String(int(live.frame.count)) + "      RMS  " +
+                 juce::Decibels::toString(juce::Decibels::gainToDecibels(live.frame.rms[0])) +
+                 "      Peak  " +
+                 juce::Decibels::toString(juce::Decibels::gainToDecibels(live.frame.peak[0])),
+             ink);
+    }
+};
+} // namespace VectorUI

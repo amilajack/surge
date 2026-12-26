@@ -259,7 +259,7 @@ SurgeSynthesizer::SurgeSynthesizer(PluginLayer *parent,
     storage.getPatch().category = "Init";
     storage.getPatch().name = "Init";
     storage.getPatch().comment = "";
-    storage.getPatch().author = "Surge Synth Team";
+    storage.getPatch().author = "Sonata";
     storage.getPatch().license = "Licensed under the maximally permissive CC0 license";
     midiprogramshavechanged = false;
 
@@ -622,12 +622,19 @@ void SurgeSynthesizer::softkillVoice(int s)
         (*max_playing)->uber_release();
 }
 
+int SurgeSynthesizer::effectivePolyphony(int scene) const
+{
+    const auto &patch = storage.getPatch();
+    const auto limit = patch.scene[scene].sceneLimit.val.i;
+    return limit > 0 ? std::min(limit, patch.polylimit.val.i) : patch.polylimit.val.i;
+}
+
 // only allow 'margin' number of voices to be softkilled simultaneously
 void SurgeSynthesizer::enforcePolyphonyLimit(int s, int margin)
 {
     SurgeVoiceList::iterator iter;
 
-    int paddedPoly = std::min((storage.getPatch().polylimit.val.i + margin), MAX_VOICES - 1);
+    int paddedPoly = std::min((effectivePolyphony(s) + margin), MAX_VOICES - 1);
     if (voices[s].size() > paddedPoly)
     {
         int excess_voices = max(0, (int)voices[s].size() - paddedPoly);
@@ -846,7 +853,7 @@ void SurgeSynthesizer::playVoice(int scene, char channel, char key, char velocit
     }
 
     int excessVoices =
-        max(0, (int)getNonUltrareleaseVoices(scene) - storage.getPatch().polylimit.val.i + 1);
+        max(0, (int)getNonUltrareleaseVoices(scene) - effectivePolyphony(scene) + 1);
 
     for (int i = 0; i < excessVoices; i++)
     {
@@ -5432,6 +5439,67 @@ void SurgeSynthesizer::processControl()
 #endif
 }
 
+void SurgeSynthesizer::publishLiveState() noexcept
+{
+    VectorUI::LiveState state{};
+    auto &frame = state.frame;
+    liveMonitor.finish(frame, storage.samplerate);
+    for (int i = 0; i < 16; ++i)
+    {
+        auto &ch = channelState[i];
+        frame.channels[i] = {ch.pressure, ch.timbre, ch.pitchBend * storage.mpePitchBendRange / 8192.f};
+        if (ch.hold)
+            frame.sustain |= 1u << i;
+    }
+    for (int sc = 0; sc < n_scenes; ++sc)
+    {
+        auto &src = storage.getPatch().scene[sc];
+        auto &scene = frame.scenes[sc];
+        scene.wheel = src.modsources[ms_modwheel]->get_output(0);
+        scene.bend = src.modsources[ms_pitchbend]->get_output(0);
+        scene.lowest = storage.heldKeys[sc].lowest.load();
+        scene.highest = storage.heldKeys[sc].highest.load();
+        scene.latest = storage.heldKeys[sc].latest.load();
+        for (int i = 0; i < 6; ++i)
+            scene.lfo[i] =
+                static_cast<LFOModulationSource *>(src.modsources[ms_slfo1 + i])->getPhase();
+        for (int c = 0; c < 2; ++c)
+            scene.peak = std::max(scene.peak, mech::blockAbsMax<BLOCK_SIZE>(sceneout[sc][c]));
+
+        for (auto *v : voices[sc])
+        {
+            if (frame.count == state.capacity)
+                break;
+            auto &dst = state.voices[frame.count++];
+            const auto &note = v->state;
+            dst.key = note.key;
+            dst.channel = note.channel;
+            dst.scene = sc;
+            dst.gate = note.gate;
+            dst.id = uint32_t(note.voiceOrderAtCreate);
+            dst.velocity = note.fvel;
+            dst.pitch = note.pitch;
+            dst.expression = {note.voiceChannelState->pressure + v->noteExpressions[SurgeVoice::PRESSURE],
+                              v->timbreSource.get_output(0),
+                              v->noteExpressions[SurgeVoice::PITCH] +
+                                  (note.mpeEnabled ? v->state.mpePitchBend.get_output(0) * note.mpePitchBendRange : 0.f)};
+            auto envelope = [](ADSRModulationSource &eg) -> VectorUI::Voice::Envelope {
+                return {eg.getEnvState(), eg.get_output(0), eg.getPhase()};
+            };
+            dst.amp = envelope(v->ampEGSource);
+            dst.filter = envelope(v->filterEGSource);
+            for (int i = 0; i < 6; ++i)
+                dst.lfo[i] = v->liveLfoPhase(i);
+            for (int i = 0; i < 3; ++i)
+                if (src.osc[i].type.val.i == ot_wavetable)
+                    dst.morph[i] = v->localcopy[src.osc[i].p[0].param_id_in_scene].f;
+            dst.cutoff[0] = v->liveCutoff[0];
+            dst.cutoff[1] = v->liveCutoff[1];
+        }
+    }
+    liveMonitor.snapshots.publish(state);
+}
+
 void SurgeSynthesizer::process()
 {
 #if DEBUG_RNG_THREADING
@@ -5833,22 +5901,46 @@ void SurgeSynthesizer::process()
         for (int channel = 0; channel < N_OUTPUTS; channel++)
             storage.scenesOutputData.provideSceneData(i, channel, sceneout[i][channel]);
 
+    const auto &patch = storage.getPatch();
+    auto enabled = [&](int section, int slot) {
+        return fx[slot] && !patch.sectionBypass[section].val.b &&
+               !(patch.fx_disable.val.i & (1 << slot));
+    };
+    auto runSlot = [&](int slot, float *left, float *right, bool active) {
+        const auto type = patch.fx[slot].type.val.i;
+        if (type != fxt_distortion && type != fxt_conditioner)
+            return fx[slot]->process_ringout(left, right, active);
+        const auto wet = std::clamp(patch.globaldata[patch.effectMix[slot].id].f, 0.f, 1.f);
+        if (wet == 1.f)
+            return fx[slot]->process_ringout(left, right, active);
+        alignas(16) float dry[2][BLOCK_SIZE];
+        std::copy_n(left, BLOCK_SIZE, dry[0]);
+        std::copy_n(right, BLOCK_SIZE, dry[1]);
+        bool ringing = fx[slot]->process_ringout(left, right, active);
+        for (int i = 0; i < BLOCK_SIZE; ++i)
+        {
+            left[i] = std::lerp(dry[0][i], left[i], wet);
+            right[i] = std::lerp(dry[1][i], right[i], wet);
+        }
+        return active || ringing;
+    };
+
     // apply insert effects
     if (fx_bypass != fxb_no_fx)
     {
         for (auto v : {fxslot_ains1, fxslot_ains2, fxslot_ains3, fxslot_ains4})
         {
-            if (fx[v] && !(storage.getPatch().fx_disable.val.i & (1 << v)))
+            if (enabled(0, v))
             {
-                sc_state[0] = fx[v]->process_ringout(sceneout[0][0], sceneout[0][1], sc_state[0]);
+                sc_state[0] = runSlot(v, sceneout[0][0], sceneout[0][1], sc_state[0]);
             }
         }
 
         for (auto v : {fxslot_bins1, fxslot_bins2, fxslot_bins3, fxslot_bins4})
         {
-            if (fx[v] && !(storage.getPatch().fx_disable.val.i & (1 << v)))
+            if (enabled(1, v))
             {
-                sc_state[1] = fx[v]->process_ringout(sceneout[1][0], sceneout[1][1], sc_state[1]);
+                sc_state[1] = runSlot(v, sceneout[1][0], sceneout[1][1], sc_state[1]);
             }
         }
     }
@@ -5887,13 +5979,13 @@ void SurgeSynthesizer::process()
             auto slot = si[0];
             auto idx = si[1];
 
-            if (fx[slot] && !(storage.getPatch().fx_disable.val.i & (1 << slot)))
+            if (enabled(2, slot))
             {
                 send[idx][0].MAC_2_blocks_to(sceneout[0][0], sceneout[0][1], fxsendout[idx][0],
                                              fxsendout[idx][1], BLOCK_SIZE_QUAD);
                 send[idx][1].MAC_2_blocks_to(sceneout[1][0], sceneout[1][1], fxsendout[idx][0],
                                              fxsendout[idx][1], BLOCK_SIZE_QUAD);
-                sendused[idx] = fx[slot]->process_ringout(fxsendout[idx][0], fxsendout[idx][1],
+                sendused[idx] = runSlot(slot, fxsendout[idx][0], fxsendout[idx][1],
                                                           sc_state[0] || sc_state[1]);
                 FX[idx].MAC_2_blocks_to(fxsendout[idx][0], fxsendout[idx][1], output[0], output[1],
                                         BLOCK_SIZE_QUAD);
@@ -5910,9 +6002,9 @@ void SurgeSynthesizer::process()
 
         for (auto v : {fxslot_global1, fxslot_global2, fxslot_global3, fxslot_global4})
         {
-            if (fx[v] && !(storage.getPatch().fx_disable.val.i & (1 << v)))
+            if (enabled(3, v))
             {
-                glob = fx[v]->process_ringout(output[0], output[1], glob);
+                glob = runSlot(v, output[0], output[1], glob);
             }
         }
     }
@@ -5953,6 +6045,9 @@ void SurgeSynthesizer::process()
     {
         amp_mute.multiply_2_blocks(sceneout[sc][0], sceneout[sc][1], BLOCK_SIZE_QUAD);
     }
+
+    if (liveMonitor.accumulate<BLOCK_SIZE>(output[0], output[1], storage.samplerate))
+        publishLiveState();
 
     // Calculate how close we are to overloading the CPU
     // (how close is the process() duration to duration)

@@ -4,6 +4,7 @@ project(surge-xt VERSION ${CMAKE_PROJECT_VERSION})
 file(GLOB SURGE_XT_JUCE_RESOURCES_GLOB
   ${CMAKE_SOURCE_DIR}/resources/classic-skin-svgs/*.svg
   ${CMAKE_SOURCE_DIR}/resources/fonts/Lato*ttf
+  ${CMAKE_SOURCE_DIR}/resources/fonts/Inter.ttf
   ${CMAKE_SOURCE_DIR}/resources/fonts/IndieFlower.ttf
   ${CMAKE_SOURCE_DIR}/resources/fonts/FiraMono-Regular.ttf
   ${CMAKE_SOURCE_DIR}/resources/surge-xt/memory-skin.xml
@@ -18,30 +19,30 @@ juce_add_binary_data(surge-xt-binary
 )
 
 if(WIN32 AND ${CMAKE_SIZEOF_VOID_P} EQUAL 4)
-  set(SURGE_XT_PRODUCT_NAME "Surge XT (32-bit)")
+  set(SURGE_XT_PRODUCT_NAME "Vector (32-bit)")
 else()
-  set(SURGE_XT_PRODUCT_NAME "Surge XT")
+  set(SURGE_XT_PRODUCT_NAME "Vector")
 endif()
 
 juce_add_plugin(${PROJECT_NAME}
   PRODUCT_NAME ${SURGE_XT_PRODUCT_NAME}
-  COMPANY_NAME "Surge Synth Team"
-  COMPANY_WEBSITE "https://surge-synth-team.org/"
-  BUNDLE_ID "org.surge-synth-team.surge-xt"
-  PLUGIN_MANUFACTURER_CODE VmbA
-  PLUGIN_CODE SgXT
+  COMPANY_NAME "Sonata"
+  COMPANY_WEBSITE "https://github.com/amilajack/sonata"
+  BUNDLE_ID "com.amilajack.vector"
+  PLUGIN_MANUFACTURER_CODE Snta
+  PLUGIN_CODE Vctr
 
-  ICON_BIG "${CMAKE_SOURCE_DIR}/resources/surge-xt/SurgeLogo.png"
+  ICON_BIG "${CMAKE_SOURCE_DIR}/resources/surge-xt/VectorLogo.png"
 
   IS_SYNTH TRUE
   NEEDS_MIDI_INPUT TRUE
   NEEDS_MIDI_OUTPUT FALSE
   IS_MIDI_EFFECT FALSE
   MICROPHONE_PERMISSION_ENABLED TRUE
-  MICROPHONE_PERMISSION_TEXT "Surge XT would like to use your microphone for audio input"
+  MICROPHONE_PERMISSION_TEXT "Vector would like to use your microphone for audio input"
 
   BLUETOOTH_PERMISSION_ENABLED TRUE
-  BLUETOOTH_PERMISSION_TEXT "Surge XT would like to use Bluetooth"
+  BLUETOOTH_PERMISSION_TEXT "Vector would like to use Bluetooth"
 
   COPY_PLUGIN_AFTER_BUILD ${SURGE_COPY_AFTER_BUILD}
 
@@ -54,17 +55,17 @@ juce_add_plugin(${PROJECT_NAME}
   AU_SANDBOX_SAFE TRUE
 
   # JUCE7 made a different choice than community branch
-  LV2_URI https://surge-synthesizer.github.io/lv2/surge-xt
-  LV2URI https://surge-synthesizer.github.io/lv2/surge-xt
+  LV2_URI https://amilajack.com/lv2/vector
+  LV2URI https://amilajack.com/lv2/vector
 
-  LV2_SHARED_LIBRARY_NAME SurgeXT
+  LV2_SHARED_LIBRARY_NAME Vector
 
   FORMATS ${SURGE_JUCE_FORMATS}
 )
 
 if(SURGE_BUILD_CLAP)
   clap_juce_extensions_plugin(TARGET surge-xt
-    CLAP_ID "org.surge-synth-team.surge-xt"
+    CLAP_ID "com.amilajack.vector"
 
     CLAP_SUPPORTS_CUSTOM_FACTORY 1
     CLAP_FEATURES "instrument" "synthesizer" "stereo" "free and open source")
@@ -146,11 +147,11 @@ if(APPLE)
     POST_BUILD
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND echo "Relocating CLI executable into standalone"
-    COMMAND ${CMAKE_COMMAND} -E copy "${cliexe}" "${saname}/Surge XT.app/Contents/MacOS"
+    COMMAND ${CMAKE_COMMAND} -E copy "${cliexe}" "${saname}/Vector.app/Contents/MacOS"
   )
 endif()
 
-surge_juce_package(${PROJECT_NAME} "Surge XT")
+surge_juce_package(${PROJECT_NAME} "Vector")
 
 if (${SURGE_BUILD_TESTRUNNER})
   add_subdirectory(xt-tests)

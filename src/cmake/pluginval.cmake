@@ -35,7 +35,9 @@
     add_dependencies(surge-pluginval-all ${name})
   endfunction()
 
-  get_target_property(fxn surge-fx JUCE_PRODUCT_NAME)
+  if(TARGET surge-fx)
+    get_target_property(fxn surge-fx JUCE_PRODUCT_NAME)
+  endif()
   get_target_property(xtn surge-xt JUCE_PRODUCT_NAME)
 
   if(TARGET surge-xt_VST3)

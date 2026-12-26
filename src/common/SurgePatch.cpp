@@ -126,6 +126,24 @@ SurgePatch::SurgePatch(SurgeStorage *storage)
         }
     }
 
+    // Vector controls have no skin connector. Keep the original FX parameters
+    // contiguous and append the new controls before resolving the scene offsets.
+    for (int i = 0; i < 4; ++i)
+    {
+        const char *names[] = {"Bypass A", "Bypass B", "Bypass Sends", "Bypass Global"};
+        auto key = fmt::format("vector_bypass_{}", i);
+        param_ptr.push_back(sectionBypass[i].assign(p_id.next(), 0, key.c_str(), names[i],
+            "global/" + key, ct_bool, key, 0, 0, 0, cg_GLOBAL, 0, false, kHide));
+    }
+    for (int i = 0; i < n_fx_slots; ++i)
+    {
+        auto key = fmt::format("vector_mix_{}", i);
+        auto label = fmt::format("FX {} Mix", i + 1);
+        param_ptr.push_back(effectMix[i].assign(p_id.next(), 0, key.c_str(), label.c_str(),
+            "global/" + key, ct_percent, key, 0, 0, 0, cg_GLOBAL, 0, true, kHide));
+        effectMix[i].val_default.f = 1.f;
+    }
+
     ParameterIDCounter::promise_t globparams_promise = p_id.tail;
     ParameterIDCounter::promise_t scene_start_promise[n_scenes];
 
@@ -638,6 +656,20 @@ SurgePatch::SurgePatch(SurgeStorage *storage)
                 fmt::format("{:c}/{}/{}/eg/release", 'a' + sc, lt, lid), ct_envtime_lfodecay,
                 Surge::Skin::LFO::release, sc_id, cg_LFO, ms_lfo1 + l, true, kMini));
         }
+        auto append = [&](Parameter &p, std::string key, std::string label, int type, bool mod) {
+            a->push_back(p.assign(p_id.next(), id_s++, key.c_str(), label.c_str(),
+                fmt::format("{:c}/{}", 'a' + sc, key), type, key, 0, 0, sc_id, cg_GLOBAL, 0, mod, kHide));
+        };
+        auto &part = scene[sc];
+        for (int i = 0; i < 2; ++i)
+            append(part.fmInput[i], fmt::format("vector_fm_in_{}", i),
+                   fmt::format("FM In {}", i + 1), ct_decibel, true);
+        for (int i = 0; i < 3; ++i)
+            append(part.oscillatorOff[i], fmt::format("vector_osc_off_{}", i),
+                   fmt::format("OSC {} Off", i + 1), ct_bool, false);
+        append(part.sceneLimit, "vector_scene_limit", "Scene Limit", ct_polylimit, false);
+        part.sceneLimit.val_min.i = 0;
+        part.sceneLimit.val_default.i = 0;
     }
 
     param_ptr.push_back(
@@ -3736,6 +3768,7 @@ unsigned int SurgePatch::save_xml(void **data) // allocates mem, must be freed b
     // doc.SetCondenseWhiteSpace(false);
     TiXmlElement patch("patch");
     patch.SetAttribute("revision", ff_revision);
+    patch.SetAttribute("vectorRevision", 1);
 
     TiXmlElement meta("meta");
     meta.SetAttribute("name", this->name);

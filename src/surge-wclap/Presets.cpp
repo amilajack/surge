@@ -38,8 +38,8 @@ std::string lower(std::string text)
 }
 
 const clap_preset_discovery_provider_descriptor_t descriptor{
-    CLAP_VERSION_INIT, "org.surge-synth-team.surge-xt.preset-indexer", "Surge XT Presets",
-    "Surge Synth Team"};
+    CLAP_VERSION_INIT, "com.amilajack.vector.preset-indexer", "Vector Presets",
+    "Sonata"};
 
 struct Provider
 {
@@ -68,7 +68,7 @@ struct Provider
 
     bool init()
     {
-        const clap_preset_discovery_filetype_t fxp{"Surge XT Patch", "A Surge XT patch", "fxp"};
+        const clap_preset_discovery_filetype_t fxp{"Vector Patch", "A Vector patch", "fxp"};
         if (!indexer->declare_filetype(indexer, &fxp))
             return false;
         bool ok = true;
@@ -76,7 +76,7 @@ struct Provider
         if (isDirectory(factory))
         {
             const clap_preset_discovery_location_t location{
-                CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT, "Surge XT Factory Presets",
+                CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT, "Vector Factory Presets",
                 CLAP_PRESET_DISCOVERY_LOCATION_FILE, factory.c_str()};
             ok = indexer->declare_location(indexer, &location) && ok;
         }
@@ -84,7 +84,7 @@ struct Provider
         if (UserFiles::available() && isDirectory(user))
         {
             const clap_preset_discovery_location_t location{
-                CLAP_PRESET_DISCOVERY_IS_USER_CONTENT, "Surge XT User Presets",
+                CLAP_PRESET_DISCOVERY_IS_USER_CONTENT, "Vector User Presets",
                 CLAP_PRESET_DISCOVERY_LOCATION_FILE, user.c_str()};
             ok = indexer->declare_location(indexer, &location) && ok;
         }
@@ -101,7 +101,7 @@ struct Provider
             return false;
         };
         if (kind != CLAP_PRESET_DISCOVERY_LOCATION_FILE || !location)
-            return fail("Surge XT presets are files");
+            return fail("Vector presets are files");
         const std::string path(location);
         std::vector<uint8_t> bytes;
         if (!readFile(path, bytes))
@@ -212,17 +212,17 @@ bool readPatchInfo(const std::vector<uint8_t> &fxp, PatchInfo &info, std::string
     sst::io::fxChunkSetCustom chunk{};
     sst::io::patch_header header{};
     if (fxp.size() < sizeof(chunk) + sizeof(header))
-        return error = "too short for a Surge XT patch", false;
+        return error = "too short for a Vector patch", false;
     std::memcpy(&chunk, fxp.data(), sizeof(chunk));
     if (mech::endian_read_int32BE(chunk.chunkMagic) != 'CcnK' ||
         mech::endian_read_int32BE(chunk.fxMagic) != 'FPCh' ||
         mech::endian_read_int32BE(chunk.fxID) != 'cjs3')
-        return error = "not a Surge XT patch", false;
+        return error = "not a Vector patch", false;
     std::memcpy(&header, fxp.data() + sizeof(chunk), sizeof(header));
     const size_t xmlSize = mech::endian_read_int32LE(header.xmlsize);
     if (std::memcmp(header.tag, "sub3", 4) != 0 ||
         xmlSize > fxp.size() - sizeof(chunk) - sizeof(header))
-        return error = "a Surge XT patch without its XML", false;
+        return error = "a Vector patch without its XML", false;
     const std::string xml(reinterpret_cast<const char *>(fxp.data()) + sizeof(chunk) +
                               sizeof(header),
                           xmlSize);

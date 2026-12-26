@@ -327,3 +327,34 @@ TEST_CASE("Play and release Frequency and Note ID", "[voice]")
         }
     }
 }
+
+TEST_CASE("Vector monitor publishes active voices only while subscribed", "[voice][vector]")
+{
+    auto s = surgeOnSine();
+    VectorUI::LiveState state{};
+    s->playNote(0, 64, 100, 0);
+    for (int i = 0; i < 64; ++i)
+        s->process();
+    REQUIRE_FALSE(s->liveMonitor.snapshots.consume(state));
+
+    s->liveMonitor.enabled = true;
+    for (int i = 0; i < 64; ++i)
+        s->process();
+    REQUIRE(s->liveMonitor.snapshots.consume(state));
+    REQUIRE(state.frame.count == 1);
+    const auto &voice = state.voices[0];
+    CHECK(voice.key == 64);
+    CHECK(voice.channel == 0);
+    CHECK(voice.scene == 0);
+    CHECK(voice.gate == 1);
+    CHECK(voice.velocity == Catch::Approx(100.f / 127.f));
+    CHECK(voice.amp.level > 0);
+    CHECK(state.frame.rms[0] > 0);
+    CHECK(state.frame.rms[0] <= state.frame.peak[0]);
+    CHECK(state.frame.scenes[0].peak > 0);
+    CHECK_FALSE(s->liveMonitor.snapshots.consume(state));
+    s->liveMonitor.enabled = false;
+    for (int i = 0; i < 64; ++i)
+        s->process();
+    CHECK_FALSE(s->liveMonitor.snapshots.consume(state));
+}

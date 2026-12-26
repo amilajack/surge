@@ -60,7 +60,7 @@
 
 namespace Surge::Wclap::Protocol
 {
-constexpr uint32_t version = 2;
+constexpr uint32_t version = 3;
 constexpr size_t headerSize = 4;
 
 enum Type : uint8_t
@@ -85,6 +85,7 @@ enum Type : uint8_t
     NeedState = 69,
     UserFileList = 70,
     UserFilesDone = 71,
+    Live = 72, // VectorUI::Frame followed by count Voice records
 };
 
 enum UserFileOp : uint8_t

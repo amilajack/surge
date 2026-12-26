@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// CLAP preset discovery and preset-load of the Surge XT WCLAP (src/surge-wclap/Presets.cpp):
-// one provider, Surge XT patches as file locations, as the desktop CLAP indexes them.
+// CLAP preset discovery and preset-load of the Vector WCLAP (src/surge-wclap/Presets.cpp):
+// one provider, Vector patches as file locations, as the desktop CLAP indexes them.
 // The factory patches are files in the packaged bundle (factory/patches_factory, the
 // WASI root here); user patches live in the /user preopen. Package the bundle first
 // (web/scripts/package-wclap.py).
@@ -34,14 +34,14 @@ const location = file => '/factory/patches_factory/' + path.relative(factory, fi
 
 test.beforeEach(() => test.skip(!ready, 'Package the WCLAP bundle first (web/scripts/package-wclap.py).'));
 
-test('the provider declares Surge XT patches in the bundle, and indexes every factory patch with its metadata', async () => {
+test('the provider declares Vector patches in the bundle, and indexes every factory patch with its metadata', async () => {
   const module = await loadModule();
   const discovery = module.discoverPresets();
   try {
-    expect(discovery.providers).toEqual([{id: 'org.surge-synth-team.surge-xt.preset-indexer', name: 'Surge XT Presets', vendor: 'Surge Synth Team'}]);
-    expect(discovery.filetypes).toEqual([{name: 'Surge XT Patch', description: 'A Surge XT patch', extension: 'fxp'}]);
+    expect(discovery.providers).toEqual([{id: 'com.amilajack.vector.preset-indexer', name: 'Vector Presets', vendor: 'Sonata'}]);
+    expect(discovery.filetypes).toEqual([{name: 'Vector Patch', description: 'A Vector patch', extension: 'fxp'}]);
     // No user folder: only the factory location, inside the bundle path the host gave.
-    expect(discovery.locations).toEqual([{flags: FACTORY, name: 'Surge XT Factory Presets', kind: 0, location: '/factory/patches_factory'}]);
+    expect(discovery.locations).toEqual([{flags: FACTORY, name: 'Vector Factory Presets', kind: 0, location: '/factory/patches_factory'}]);
     const all = files(factory);
     expect(all.length).toBe(641);
     for (const file of all) {
@@ -74,8 +74,8 @@ test('user patches in the /user folder are a user location, with their modificat
   const discovery = module.discoverPresets();
   try {
     expect(discovery.locations).toEqual([
-      {flags: FACTORY, name: 'Surge XT Factory Presets', kind: 0, location: '/factory/patches_factory'},
-      {flags: USER, name: 'Surge XT User Presets', kind: 0, location: '/user/Patches'}]);
+      {flags: FACTORY, name: 'Vector Factory Presets', kind: 0, location: '/factory/patches_factory'},
+      {flags: USER, name: 'Vector User Presets', kind: 0, location: '/user/Patches'}]);
     const result = discovery.metadata('/user/Patches/Mine/Fuji Copy.fxp');
     expect(result.ok).toBe(true);
     const preset = result.presets[0];

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Surge XT WCLAP in a minimal webview host (web/tests/wclap-host): module.wasm
+// The Vector WCLAP in a minimal webview host (web/tests/wclap-host): module.wasm
 // in a DSP worker, audio through an AudioWorklet, and the editor page in a
 // sandboxed srcdoc frame (opaque origin, no network) built from get_resource.
 // Package the bundle first: web/scripts/package-wclap.py. Headless; with
@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {root, juceHash} from './helpers/wclap.js';
 
-const bundle = process.env.SURGE_WCLAP_BUNDLE || path.join(root, 'build-wclap/surge-xt.wclap');
+const bundle = process.env.SURGE_WCLAP_BUNDLE || path.join(root, 'build-wclap/vector.wclap');
 const ready = fs.existsSync(path.join(bundle, 'ui/index.html'));
 const port = 18000 + (process.pid % 1000);
 const origin = `http://127.0.0.1:${port}`;

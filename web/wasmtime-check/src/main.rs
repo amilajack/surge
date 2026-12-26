@@ -159,7 +159,7 @@ fn main() -> Result<()> {
     }
     let factory_id = cstr(&mut store, "clap.plugin-factory")?;
     let factory = { let i = u32_at(&store, entry + 20); call(&mut store, i)? }.typed::<i32, i32>(&store)?.call(&mut store, factory_id)?;
-    let plugin_id = cstr(&mut store, "org.surge-synth-team.surge-xt")?;
+    let plugin_id = cstr(&mut store, "com.amilajack.vector")?;
     let plugin = { let i = u32_at(&store, factory + 8); call(&mut store, i)? }
         .typed::<(i32, i32, i32), i32>(&store)?
         .call(&mut store, (factory, host, plugin_id))?;

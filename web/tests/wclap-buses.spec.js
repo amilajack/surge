@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Surge XT WCLAP's audio buses, as the desktop plug-in's: the Scene A and Scene B
+// The Vector WCLAP's audio buses, as the desktop plug-in's: the Scene A and Scene B
 // outputs beside the main output, and the stereo sidechain input that the vocoder and
 // the audio input oscillator read. No browser: the host is web/wclap/host.
 import {test, expect} from '@playwright/test';

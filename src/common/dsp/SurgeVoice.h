@@ -58,6 +58,8 @@ class alignas(16) SurgeVoice
 
     // used for the 2>1<3 FM-mode (Needs the pointer earlier)
 
+    float liveCutoff[2]{};
+    float liveLfoPhase(int i) noexcept { return lfo[i].getPhase(); }
     SurgeVoice();
     SurgeVoice(SurgeStorage *storage, SurgeSceneStorage *scene, pdata *params, pdata *paramsUnmod,
                int key, int velocity, int channel, int scene_id, float detune,

@@ -11,14 +11,14 @@ cmrc_add_resource_library(surge-wclap-resources
   WHENCE ${CMAKE_SOURCE_DIR}/resources/data/patches_factory/Templates
   "${CMAKE_SOURCE_DIR}/resources/data/patches_factory/Templates/Init Saw.fxp")
 
-add_executable(surge-xt-wclap Entry.cpp Plugin.cpp Params.cpp Presets.cpp Random.cpp StateParts.cpp
+add_executable(vector-wclap Entry.cpp Plugin.cpp Params.cpp Presets.cpp Random.cpp StateParts.cpp
   UserFiles.cpp Wasi.cpp)
-target_include_directories(surge-xt-wclap PRIVATE ${SURGE_CLAP_INCLUDE} ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(surge-xt-wclap PRIVATE surge-web-engine surge-wclap-resources)
-set_target_properties(surge-xt-wclap PROPERTIES
+target_include_directories(vector-wclap PRIVATE ${SURGE_CLAP_INCLUDE} ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(vector-wclap PRIVATE surge-web-engine surge-wclap-resources)
+set_target_properties(vector-wclap PROPERTIES
   OUTPUT_NAME module SUFFIX .wasm
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/wclap)
-target_link_options(surge-xt-wclap PRIVATE
+target_link_options(vector-wclap PRIVATE
   -sSTANDALONE_WASM=1 -sPURE_WASI=1 --no-entry
   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=33554432 -sMAXIMUM_MEMORY=4294967296
   -sSTACK_SIZE=1048576 -sALLOW_TABLE_GROWTH=1

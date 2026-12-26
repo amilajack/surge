@@ -180,12 +180,12 @@ SurgeStorage::SurgeStorage(const SurgeStorage::SurgeStorageConfig &config) : oth
         suppliedDataPath = buildOverrideDataPath;
     }
 
-    std::string sxt = "Surge XT";
-    std::string sxtlower = "surge-xt";
+    std::string sxt = "Vector";
+    std::string sxtlower = "vector";
 
     // Set up the local app data path for storing app-level config
     localAppDataPath = sst::plugininfra::paths::bestLibrarySharedVendorFolderPathFor(
-        "Surge Synth Team", "Surge XT", true);
+        "Sonata", "Vector", true);
     userDataPath = getOverridenUserPath();
 
     bool isFactoryPortable{false};
@@ -235,7 +235,7 @@ SurgeStorage::SurgeStorage(const SurgeStorage::SurgeStorageConfig &config) : oth
 
         while (datapath.empty() && cp.has_parent_path() && cp != cp.parent_path())
         {
-            auto portable = cp / "SurgeXTData";
+            auto portable = cp / "VectorData";
 
             if (fs::is_directory(portable))
             {
@@ -278,7 +278,7 @@ SurgeStorage::SurgeStorage(const SurgeStorage::SurgeStorageConfig &config) : oth
 
     while (userDataPath.empty() && up.has_parent_path() && up != up.parent_path())
     {
-        auto portable = up / "SurgeXTUserData";
+        auto portable = up / "VectorUserData";
 
         if (fs::is_directory(portable))
         {
@@ -304,7 +304,7 @@ SurgeStorage::SurgeStorage(const SurgeStorage::SurgeStorageConfig &config) : oth
 
         while (datapath.empty() && cp.has_parent_path() && cp != cp.parent_path())
         {
-            auto portable = cp / L"SurgeXTData";
+            auto portable = cp / L"VectorData";
 
             if (fs::is_directory(portable))
             {
@@ -330,12 +330,12 @@ SurgeStorage::SurgeStorage(const SurgeStorage::SurgeStorageConfig &config) : oth
         datapath = suppliedDataPath;
     }
 
-    // Portable - first check for installPath\\SurgeXTUserData
+    // Portable - first check for installPath\\VectorUserData
     auto cp{installPath};
 
     while (userDataPath.empty() && cp.has_parent_path() && cp != cp.parent_path())
     {
-        auto portable = cp / L"SurgeXTUserData";
+        auto portable = cp / L"VectorUserData";
 
         if (fs::is_directory(portable))
         {
@@ -395,7 +395,7 @@ SurgeStorage::SurgeStorage(const SurgeStorage::SurgeStorageConfig &config) : oth
     initializeUserDataPaths();
 
     userDefaultsProvider = std::make_unique<Surge::Storage::UserDefaultsProvider>(
-        userDataPath, "SurgeXT", Surge::Storage::defaultKeyToString,
+        userDataPath, "Vector", Surge::Storage::defaultKeyToString,
         [this](auto &a, auto &b) { reportError(a, b); });
 
     extraThirdPartyWavetablesPath = config.extraThirdPartyWavetablesPath;
@@ -415,7 +415,7 @@ SurgeStorage::SurgeStorage(const SurgeStorage::SurgeStorageConfig &config) : oth
     if (!snapshotloader.Parse(cxmlData.c_str()))
     {
         std::cout << snapshotloader.ErrorDesc() << std::endl;
-        reportError("Cannot parse 'configuration.xml' from memory! This means that Surge XT was "
+        reportError("Cannot parse 'configuration.xml' from memory! This means that Vector was "
                     "incorrectly built from source code, which should never happen.",
                     "Internal Software Error");
     }
@@ -436,7 +436,7 @@ SurgeStorage::SurgeStorage(const SurgeStorage::SurgeStorageConfig &config) : oth
         {
             WindowWT.size = 0;
             std::ostringstream oss;
-            oss << "Unable to load 'windows.wt' from memory. This means that Surge XT was "
+            oss << "Unable to load 'windows.wt' from memory. This means that Vector was "
                    "incorrectly built from source code, which should never happen.";
             reportError(oss.str(), "Internal Software Error");
         }
@@ -732,7 +732,7 @@ fs::path SurgeStorage::calculateStandardUserDataPath(const std::string &sxt) con
     try
     {
         auto candPath =
-            sst::plugininfra::paths::bestDocumentsVendorFolderPathFor("Surge Synth Team", sxt);
+            sst::plugininfra::paths::bestDocumentsVendorFolderPathFor("Sonata", sxt);
         if (!fs::is_directory(res))
             return candPath;
     }
@@ -1715,7 +1715,7 @@ void SurgeStorage::load_wt(string filename, Wavetable *wt, OscillatorStorage *os
     {
         std::ostringstream oss;
         oss << "Unable to load file with extension " << extension
-            << "!\nSurge XT only supports .wav, .wt and .wtscript wavetable files!";
+            << "!\nVector only supports .wav, .wt and .wtscript wavetable files!";
         reportError(oss.str(), "Load Error");
     }
 
@@ -1779,9 +1779,9 @@ bool SurgeStorage::load_wt_wt(string filename, Wavetable *wt, std::string &metad
             << " You have provided " << wh.n_tables << " frames with " << wh.n_samples
             << "samples per frame, while the limit is " << max_subtables << " frames and "
             << max_wtable_size << " samples per frame.\n"
-            << "In some cases, Surge XT detects this situation inconsistently, which can lead to a "
+            << "In some cases, Vector detects this situation inconsistently, which can lead to a "
                "potentially volatile state\n."
-            << "It is recommended to restart Surge XT and not load "
+            << "It is recommended to restart Vector and not load "
                "the problematic wavetable again.\n\n"
             << " If you would like, please attach the wavetable which caused this error to a new "
                "GitHub issue at "
@@ -1895,9 +1895,9 @@ bool SurgeStorage::load_wt_wt_mem(const char *data, size_t dataSize, Wavetable *
             << " You have provided " << wh.n_tables << " frames with " << wh.n_samples
             << "samples per frame, while the limit is " << max_subtables << " frames and "
             << max_wtable_size << " samples per frame.\n"
-            << "In some cases, Surge XT detects this situation inconsistently, which can lead to a "
+            << "In some cases, Vector detects this situation inconsistently, which can lead to a "
                "potentially volatile state\n."
-            << "It is recommended to restart Surge XT and not load "
+            << "It is recommended to restart Vector and not load "
                "the problematic wavetable again.\n\n"
             << " If you would like, please attach the wavetable which caused this error to a new "
                "GitHub issue at "
@@ -3853,7 +3853,7 @@ void SurgeStorage::connect_as_oddsound_main()
         reportError("Another software program is registered as an MTS-ESP source. "
                     "As such, this session cannot become a source and that other program "
                     "will provide tuning information to this setting. If you want to "
-                    "reset the MTS-ESP system, use the 'Reinitialize MTS-ESP' option in Surge XT. "
+                    "reset the MTS-ESP system, use the 'Reinitialize MTS-ESP' option in Vector. "
                     "Alternatively, quit the other program and attempt re-enabling Act as MTS-ESP "
                     "source option.",
                     "MTS-ESP Error");

@@ -102,6 +102,16 @@ class Bridge final : public juce::AudioProcessorParameter::Listener,
             }
             break;
         }
+        case Protocol::Live:
+        {
+            VectorUI::LiveState live{};
+            if (!frame.get(live.frame) || live.frame.count > live.capacity ||
+                frame.remaining() != live.frame.count * sizeof(VectorUI::Voice))
+                return;
+            std::memcpy(live.voices, frame.rest(), frame.remaining());
+            synth().liveMonitor.snapshots.publish(live);
+            break;
+        }
         case Protocol::Telemetry:
         {
             Protocol::TelemetryFrame telemetry;

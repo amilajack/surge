@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Surge XT</title>
+<title>Vector</title>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <style>
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#141518;color:#d6d6d6;font:13px system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -19,14 +19,14 @@ canvas{position:absolute;touch-action:none}
 </style>
 </head>
 <body>
-<div id="wclap-status" role="status"><span id="wclap-message">Loading Surge XT…</span><progress id="wclap-progress" max="4" value="0"></progress></div>
+<div id="wclap-status" role="status"><span id="wclap-message">Loading Vector…</span><progress id="wclap-progress" max="4" value="0"></progress></div>
 <div id="file-feedback">
 <div id="storage-status" role="alert"></div>
 <div id="storage-actions"><button id="retry-storage" hidden onclick="SurgeBrowser.flush().catch(()=>{})">Retry saving</button><button id="discard-storage" hidden>Discard unsaved files and reload</button></div>
 <div id="file-status" role="status"></div>
 </div>
 <script>
-// The Surge XT WCLAP's clap.webview/3 page. It talks to the plug-in only by
+// The Vector WCLAP's clap.webview/3 page. It talks to the plug-in only by
 // posting ArrayBuffers to window.parent and receiving them as messages.
 // Everything it loads is fetched relative to this page, so it works where a host
 // serves the bundle at a URL and where it answers fetch() from get_resource
@@ -45,7 +45,7 @@ canvas{position:absolute;touch-action:none}
   const message = document.getElementById('wclap-message');
   const progress = document.getElementById('wclap-progress');
   const fail = error => {
-    message.textContent = 'Surge XT editor stopped: ' + String(error && error.message || error) +
+    message.textContent = 'Vector editor stopped: ' + String(error && error.message || error) +
       '. Close and reopen the editor to retry; audio remains available.';
     progress.hidden = true;
     status.hidden = false;
@@ -211,7 +211,7 @@ canvas{position:absolute;touch-action:none}
     hostScale: 0,
     worker: null,
     setWorker(worker) {
-      if (!worker) throw new Error('Surge XT editor worker did not start');
+      if (!worker) throw new Error('Vector editor worker did not start');
       this.worker = worker;
       worker.addEventListener('message', event => {
         if (event.data?.surgeMessageDone) {
@@ -249,7 +249,7 @@ canvas{position:absolute;touch-action:none}
       });
     },
     transferCanvas(canvas) {
-      if (!this.worker) throw new Error('Surge XT editor worker is unavailable');
+      if (!this.worker) throw new Error('Vector editor worker is unavailable');
       const offscreen = canvas.transferControlToOffscreen();
       this.worker.postMessage({surgeCanvas: {id: canvas.id, canvas: offscreen}}, [offscreen]);
     },
@@ -295,8 +295,8 @@ canvas{position:absolute;touch-action:none}
   (async () => {
     const user = await userFiles.list();
     const [support, library, glue, wasm] = await Promise.all([
-      load('support.js'), load('library.js'), load('surge-xt-wclap-ui.js'), load('surge-xt-wclap-ui.wasm', 'bytes')]);
-    message.textContent = 'Starting Surge XT…';
+      load('support.js'), load('library.js'), load('vector-wclap-ui.js'), load('vector-wclap-ui.wasm', 'bytes')]);
+    message.textContent = 'Starting Vector…';
     await runScript(new Blob([support], {type: 'text/javascript'}));
     const libraryUrl = URL.createObjectURL(new Blob([library], {type: 'text/javascript'}));
     globalThis.SurgeFactoryLibrary = (await import(libraryUrl)).FactoryLibrary;

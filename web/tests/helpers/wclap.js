@@ -10,10 +10,10 @@ import {nodeFiles} from '../../wclap/host/wasi.mjs';
 export const root = fileURLToPath(new URL('../../../', import.meta.url));
 export const harness = path.join(root, 'build-reference/src/surge-web/surge-engine-reference');
 // The bundle directory (preopened as "/"), or the build's module directory.
-export const bundle = process.env.SURGE_WCLAP_BUNDLE || path.join(root, 'build-wclap/surge-xt.wclap');
+export const bundle = process.env.SURGE_WCLAP_BUNDLE || path.join(root, 'build-wclap/vector.wclap');
 export const modulePath = fs.existsSync(path.join(bundle, 'module.wasm'))
   ? path.join(bundle, 'module.wasm') : path.join(root, 'build-wclap/wclap/module.wasm');
-export const PLUGIN_ID = 'org.surge-synth-team.surge-xt';
+export const PLUGIN_ID = 'com.amilajack.vector';
 
 // juce::String::hashCode of a desktop parameter id: its CLAP id.
 export function juceHash(identifier) {

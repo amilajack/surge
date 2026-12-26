@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Assemble the Surge XT WCLAP bundle (surge-xt.wclap/ and surge-xt.wclap.tar.gz).
+"""Assemble the Vector WCLAP bundle (vector.wclap/ and vector.wclap.tar.gz).
 
-Run after web/scripts/build-wclap.sh (the DSP module) and the surge-xt-wclap-ui
+Run after web/scripts/build-wclap.sh (the DSP module) and the vector-wclap-ui
 target of build-web (the editor page). The archive is reproducible: sorted
 entries, fixed ownership and permissions, and timestamps from the source commit.
 """
@@ -20,7 +20,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-NAME = 'surge-xt.wclap'
+NAME = 'vector.wclap'
 # Factory content shipped with the editor. The third-party patch, wavetable and
 # impulse collections (about 420 MB) are left out to keep the bundle reasonable.
 FACTORY = ['patches_factory', 'wavetables', 'fx_presets', 'modulator_presets', 'tuning_library',
@@ -29,7 +29,7 @@ FACTORY = ['patches_factory', 'wavetables', 'fx_presets', 'modulator_presets', '
 SUPPORT = ['runtime.js', 'reports.js', 'user-files.js', 'clipboard.js', 'text-input.js', 'accessibility.js',
            'tuning-library.js', 'archive-recovery.js', 'audio-lifecycle.js']
 EMSDK_REVISION = 'a2b92777574c2feda07994cd4f1079a3dfc151f8'
-UI_FILES = ['surge-xt-wclap-ui.js', 'surge-xt-wclap-ui.wasm', 'surge-xt-wclap-ui.data']
+UI_FILES = ['vector-wclap-ui.js', 'vector-wclap-ui.wasm', 'vector-wclap-ui.data']
 
 
 def load_module(name, path):
@@ -68,7 +68,7 @@ def source_identity():
 def notices(commit, dirty, submodules, tools):
     rendered = load_module('license_notices', ROOT / 'web/scripts/license-notices.py').render()
     lines = [
-        '# Surge XT WCLAP — notices',
+        '# Vector WCLAP — notices',
         '',
         f'Built from https://github.com/amilajack/surge commit `{commit}`' + (' with uncommitted changes' if dirty else '') + '.',
         f'Toolchain: Emscripten SDK {tools["emsdk"]} (emsdk revision `{tools["emsdkRevision"]}`), {tools["clang"]}.',
@@ -79,7 +79,7 @@ def notices(commit, dirty, submodules, tools):
         '- `module.wasm`, the DSP plug-in: Surge XT and the libraries it links, distributed under the',
         '  GNU General Public License version 3 or later (`LICENSE`). It contains no JUCE code.',
         '- `ui/`, the editor page: Surge XT\'s JUCE editor. JUCE 8 is used under the GNU Affero General',
-        '  Public License version 3, so `ui/surge-xt-wclap-ui.wasm` and the editor scripts are distributed',
+        '  Public License version 3, so `ui/vector-wclap-ui.wasm` and the editor scripts are distributed',
         '  under the AGPL-3.0 (`licenses/AGPL-3.0.txt`); Surge XT\'s own code in it remains GPL-3.0-or-later.',
         '- `ui/library/`: Surge XT factory patches, wavetables, presets, skins, tunings and impulse responses.',
         '  Patches carry their own author and license metadata; the Voxengo impulses keep their own terms.',
@@ -104,19 +104,19 @@ def notices(commit, dirty, submodules, tools):
 
 def sources(commit, dirty, submodules):
     return '\n'.join([
-        '# Surge XT WCLAP — source',
+        '# Vector WCLAP — source',
         '',
-        'This bundle is free software. Its complete corresponding source is the Surge XT repository at',
-        f'https://github.com/amilajack/surge, commit `{commit}`' + (' plus uncommitted changes in the build tree' if dirty else '') + ',',
+        'Vector is based on Surge XT by the Surge Synth Team. See the accompanying source archive,',
+        f'commit `{commit}`' + (' plus uncommitted changes in the build tree' if dirty else '') + ',',
         'with its Git submodules at the commits listed in `NOTICES.md`.',
         '',
         'To rebuild:',
         '',
         '```sh',
-        'git clone https://github.com/amilajack/surge && cd surge',
-        f'git checkout {commit} && git submodule update --init --recursive',
-        'bash web/scripts/build.sh                     # the editor (surge-xt-wclap-ui, build-web)',
-        'cmake --build build-web --target surge-xt-wclap-ui',
+        '# From the root of the corresponding Vector source tree',
+        'test ! -e .git || git submodule update --init --recursive',
+        'bash web/scripts/build.sh                     # the editor (vector-wclap-ui, build-web)',
+        'cmake --build build-web --target vector-wclap-ui',
         'bash web/scripts/build-wclap.sh               # the DSP module (build-wclap)',
         'python3 web/scripts/package-wclap.py          # this bundle',
         '```',

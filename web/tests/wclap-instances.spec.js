@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Determinism and many instances of the Surge XT WCLAP in one module instance, as a
+// Determinism and many instances of the Vector WCLAP in one module instance, as a
 // DAW hosts them on one DSP thread. Each instance's random streams come from the
 // host's random_get when it is created, so a test host decides every seed.
 import {test, expect} from '@playwright/test';

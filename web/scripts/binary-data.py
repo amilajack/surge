@@ -6,7 +6,7 @@ import sys
 root, output = map(pathlib.Path, sys.argv[1:])
 files = sorted((root/'resources/classic-skin-svgs').glob('*.svg'))
 files += sorted((root/'resources/fonts').glob('Lato*ttf'))
-files += [root/'resources/fonts'/name for name in ['IndieFlower.ttf','FiraMono-Regular.ttf']]
+files += [root/'resources/fonts'/name for name in ['Inter.ttf','IndieFlower.ttf','FiraMono-Regular.ttf']]
 files += [root/'resources/surge-xt'/name for name in ['memory-skin.xml','wtfile_icon.svg','wtscript_icon.svg']]
 output.mkdir(parents=True,exist_ok=True)
 header=['#pragma once','namespace SurgeXTBinary {']

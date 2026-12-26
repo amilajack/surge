@@ -11,7 +11,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const bundle = path.resolve(process.argv[2] || 'build-wclap/surge-xt.wclap');
+const bundle = path.resolve(process.argv[2] || 'build-wclap/vector.wclap');
 if (!fs.existsSync(path.join(bundle, 'module.wasm'))) throw Error(`No WCLAP bundle at ${bundle}`);
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'surge-ui-bench-'));
 const port = 19000 + (process.pid % 1000);

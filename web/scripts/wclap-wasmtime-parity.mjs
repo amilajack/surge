@@ -6,7 +6,7 @@
 // fresh module with random_get seeded alike: a chord held for 1,500 blocks of 64
 // frames at 48 kHz, then released for 1,500.
 //
-//   node web/scripts/wclap-wasmtime-parity.mjs [--bundle build-wclap/surge-xt.wclap]
+//   node web/scripts/wclap-wasmtime-parity.mjs [--bundle build-wclap/vector.wclap]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,7 +18,7 @@ import {WclapModule, EVENT} from '../wclap/host/clap-host.mjs';
 import {nodeFiles} from '../wclap/host/wasi.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const {values} = parseArgs({options: {bundle: {type: 'string', default: path.join(root, 'build-wclap/surge-xt.wclap')}}});
+const {values} = parseArgs({options: {bundle: {type: 'string', default: path.join(root, 'build-wclap/vector.wclap')}}});
 const bundle = path.resolve(values.bundle);
 const factory = path.join(root, 'resources/data/patches_factory');
 const patches = ['Pads/Pad 1', 'Pads/MKS-70 Warm Pad', 'Pads/Bell Pad', 'Polysynths/Juno-60 Strings',
@@ -34,7 +34,7 @@ const checker = path.join(process.env.CARGO_TARGET_DIR ?? path.join(crate, 'targ
 const compiled = await WebAssembly.compile(fs.readFileSync(path.join(bundle, 'module.wasm')));
 async function v8(patch, key) {
   const module = await WclapModule.load({module: compiled, files: await nodeFiles(bundle), seed: 1});
-  const plugin = module.createPlugin('org.surge-synth-team.surge-xt');
+  const plugin = module.createPlugin('com.amilajack.vector');
   plugin.activate(48000, 64, 64);
   if (!plugin.loadState(new Uint8Array(fs.readFileSync(path.join(factory, patch + '.fxp')).subarray(60)))) throw Error(patch);
   const hash = crypto.createHash('sha256');

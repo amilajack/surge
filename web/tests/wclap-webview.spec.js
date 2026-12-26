@@ -11,8 +11,8 @@ import {memoryFiles, nodeFiles, Wasi} from '../wclap/host/wasi.mjs';
 const ready = fs.existsSync(modulePath);
 const T = {Hello: 1, Param: 2, Gesture: 3, State: 4, Modulation: 5, Note: 6, EditorState: 7, Resize: 8, Scope: 9,
   Delta: 10, UserFiles: 11, UserFileOps: 12, Snapshot: 64, Telemetry: 65, ScopeAudio: 66, OutputState: 67, Scale: 68,
-  NeedState: 69, UserFileList: 70, UserFilesDone: 71};
-const VERSION = 2;
+  NeedState: 69, UserFileList: 70, UserFilesDone: 71, Live: 72};
+const VERSION = 3;
 const frame = (type, write = () => {}, extra = 0) => {
   const bytes = new Uint8Array(4 + extra);
   bytes[0] = type;
@@ -55,7 +55,7 @@ const take = (host, type) => {
 };
 
 test('the factory, descriptor and extensions match the desktop CLAP', () => {
-  expect(module.descriptors()).toEqual([expect.objectContaining({id: PLUGIN_ID, name: 'Surge XT', vendor: 'Surge Synth Team',
+  expect(module.descriptors()).toEqual([expect.objectContaining({id: PLUGIN_ID, name: 'Vector', vendor: 'Sonata',
     features: ['instrument', 'synthesizer', 'stereo', 'free and open source']})]);
   const plugin = createPlugin(module);
   try {
@@ -191,6 +191,15 @@ test('telemetry reports meters, voices and keys, and the oscilloscope streams ou
     expect(vu).toBeGreaterThan(0);
     expect(telemetry.getUint32(40, true), 'active voices').toBeGreaterThan(0);
     expect(telemetry.getUint8(44 + (64 >> 3)) & (1 << (64 & 7)), 'key 64 lit').toBeTruthy();
+    const live = new DataView(take(host, T.Live).buffer);
+    const count = live.getUint32(4, true);
+    expect(count).toBeGreaterThan(0);
+    expect(live.byteLength).toBe(4 + 312 + 96 * count);
+    expect(live.getFloat32(12, true), 'RMS').toBeGreaterThan(0);
+    expect(live.getFloat32(20, true), 'peak').toBeGreaterThanOrEqual(live.getFloat32(12, true));
+    expect(live.getUint8(316), 'key').toBe(64);
+    expect(live.getUint8(319), 'gate').toBe(1);
+    expect(live.getFloat32(324, true), 'velocity').toBeCloseTo(0.9, 1);
     const scope = take(host, T.ScopeAudio);
     expect(scope.length - 4).toBeGreaterThanOrEqual(2048 * 8);
     // A closed window gets nothing.
@@ -230,13 +239,13 @@ test('telemetry goes to the page 60 times a second of rendered audio, at the edi
 test('get_resource serves the page and its files from the bundle, and nothing outside it', () => {
   const plugin = createPlugin(module);
   try {
-    const bundled = fs.existsSync(path.join(root, 'build-wclap/surge-xt.wclap/ui/index.html'));
+    const bundled = fs.existsSync(path.join(root, 'build-wclap/vector.wclap/ui/index.html'));
     test.skip(!bundled, 'Package the bundle first (web/scripts/package-wclap.py).');
     const page = plugin.webviewResource('/ui/index.html');
     expect(page.mime).toBe('text/html; charset=utf-8');
-    for (const file of ['support.js', 'library.js', 'surge-xt-wclap-ui.js', 'surge-xt-wclap-ui.wasm', 'surge-xt-wclap-ui.data', 'library/manifest.json'])
+    for (const file of ['support.js', 'library.js', 'vector-wclap-ui.js', 'vector-wclap-ui.wasm', 'vector-wclap-ui.data', 'library/manifest.json'])
       expect(plugin.webviewResource('/ui/' + file), file).not.toBeNull();
-    expect(plugin.webviewResource('/ui/surge-xt-wclap-ui.wasm').mime).toBe('application/wasm');
+    expect(plugin.webviewResource('/ui/vector-wclap-ui.wasm').mime).toBe('application/wasm');
     for (const bad of ['/module.wasm', '/ui/../module.wasm', 'ui/index.html', '/ui//index.html', '/missing'])
       expect(plugin.webviewResource(bad), bad).toBeNull();
   } finally { plugin.destroy(); }
@@ -324,35 +333,35 @@ test('host scale and size: hints keep the editor shape, sizes snap to its zooms,
   const {plugin, host} = withPage();
   try {
     expect(plugin.guiCanResize()).toBe(true);
-    expect(plugin.guiResizeHints()).toEqual({horizontal: true, vertical: true, preserveAspectRatio: true, aspectWidth: 913, aspectHeight: 569});
-    // Whole-percent zooms of 913 x 569, from 25 % to 500 %.
-    expect(plugin.guiAdjustSize(1826, 1138)).toEqual({width: 1826, height: 1138});
-    expect(plugin.guiAdjustSize(1000, 700)).toEqual({width: 995, height: 620});
-    expect(plugin.guiAdjustSize(100, 100)).toEqual({width: 228, height: 142});
-    expect(plugin.guiAdjustSize(20000, 20000)).toEqual({width: 4565, height: 2845});
+    expect(plugin.guiResizeHints()).toEqual({horizontal: true, vertical: true, preserveAspectRatio: true, aspectWidth: 1440, aspectHeight: 924});
+    // Whole-percent zooms of 1440 x 924, from 25 % to 500 %.
+    expect(plugin.guiAdjustSize(2880, 1848)).toEqual({width: 2880, height: 1848});
+    expect(plugin.guiAdjustSize(1000, 700)).toEqual({width: 993, height: 637});
+    expect(plugin.guiAdjustSize(100, 100)).toEqual({width: 360, height: 231});
+    expect(plugin.guiAdjustSize(20000, 20000)).toEqual({width: 7200, height: 4620});
     // Every zoom's size (as SurgeGUIEditor::setZoomFactor computes it) adjusts to itself.
     for (let zoom = 25; zoom <= 500; ++zoom) {
-      const factor = Math.fround(zoom * 0.01), size = {width: Math.trunc(Math.fround(factor * 913)), height: Math.trunc(Math.fround(factor * 569))};
+      const factor = Math.fround(zoom * 0.01), size = {width: Math.trunc(Math.fround(factor * 1440)), height: Math.trunc(Math.fround(factor * 924))};
       expect(plugin.guiAdjustSize(size.width, size.height), `${zoom} %`).toEqual(size);
     }
     plugin.webviewReceive(hello());
     // The editor grew its virtual keyboard: a taller base, new hints, a resize request.
-    plugin.webviewReceive(frame(T.Resize, v => [913, 619, 913, 619].forEach((x, i) => v.setUint32(4 + 4 * i, x, true)), 16));
+    plugin.webviewReceive(frame(T.Resize, v => [1440, 974, 1440, 974].forEach((x, i) => v.setUint32(4 + 4 * i, x, true)), 16));
     expect(host.hintChanges).toBe(1);
-    expect(plugin.guiResizeHints()).toMatchObject({aspectWidth: 913, aspectHeight: 619});
-    expect(host.resizes).toEqual([[913, 619]]);
+    expect(plugin.guiResizeHints()).toMatchObject({aspectWidth: 1440, aspectHeight: 974});
+    expect(host.resizes).toEqual([[1440, 974]]);
     // The host resizes the window: the page is told and zooms; its answer is not
     // sent back to the host as a request.
     host.sent.length = 0;
-    expect(plugin.guiSetSize(1826, 1238)).toBe(true);
+    expect(plugin.guiSetSize(2880, 1948)).toBe(true);
     const resize = new DataView(take(host, T.Resize).buffer);
-    expect([resize.getUint32(4, true), resize.getUint32(8, true)]).toEqual([1826, 1238]);
-    plugin.webviewReceive(frame(T.Resize, v => [1826, 1238, 913, 619].forEach((x, i) => v.setUint32(4 + 4 * i, x, true)), 16));
-    expect(host.resizes).toEqual([[913, 619]]);
-    expect(plugin.guiSize()).toEqual({width: 1826, height: 1238});
+    expect([resize.getUint32(4, true), resize.getUint32(8, true)]).toEqual([2880, 1948]);
+    plugin.webviewReceive(frame(T.Resize, v => [2880, 1948, 1440, 974].forEach((x, i) => v.setUint32(4 + 4 * i, x, true)), 16));
+    expect(host.resizes).toEqual([[1440, 974]]);
+    expect(plugin.guiSize()).toEqual({width: 2880, height: 1948});
     // The editor's own zoom change afterwards is a request again.
-    plugin.webviewReceive(frame(T.Resize, v => [1369, 928, 913, 619].forEach((x, i) => v.setUint32(4 + 4 * i, x, true)), 16));
-    expect(host.resizes.at(-1)).toEqual([1369, 928]);
+    plugin.webviewReceive(frame(T.Resize, v => [2160, 1461, 1440, 974].forEach((x, i) => v.setUint32(4 + 4 * i, x, true)), 16));
+    expect(host.resizes.at(-1)).toEqual([2160, 1461]);
     // The host's scale overrides the device pixel ratio.
     expect(plugin.guiSetScale(2)).toBe(true);
     expect(new DataView(take(host, T.Scale).buffer).getFloat64(4, true)).toBe(2);
@@ -364,7 +373,7 @@ test('host scale and size: hints keep the editor shape, sizes snap to its zooms,
     plugin.webviewReceive(frame(T.EditorState, v => new Uint8Array(v.buffer).set(new TextEncoder().encode(xml), 4), xml.length));
     plugin.guiDestroy();
     expect(plugin.guiCreate()).toBe(true);
-    expect(plugin.guiSize()).toEqual({width: 1369, height: 928});
+    expect(plugin.guiSize()).toEqual({width: 2160, height: 1461});
   } finally { plugin.destroy(); }
 });
 
@@ -476,7 +485,7 @@ test('the editor user-folder handshake requests only defined WASI rights', async
 
 test('the user folder is listed for the editor and written through the plug-in, inside the folder only', async () => {
   const fxp = fs.readFileSync(path.join(root, 'resources/data/patches_factory/Templates/Init Sine.fxp'));
-  const user = memoryFiles({'Patches/Mine/Lead.fxp': new Uint8Array(fxp), 'SurgeXTUserDefaults.xml': '<defaults version="1" />'});
+  const user = memoryFiles({'Patches/Mine/Lead.fxp': new Uint8Array(fxp), 'VectorUserDefaults.xml': '<defaults version="1" />'});
   const {plugin, host} = withPage(await loadModule({seed: 5, user}));
   const list = () => {
     host.sent.length = 0;
@@ -515,13 +524,13 @@ test('the user folder is listed for the editor and written through the plug-in, 
   try {
     const first = list();
     expect(first.available).toBe(1);
-    expect([...first.entries.keys()].sort()).toEqual(['Patches', 'Patches/Mine', 'Patches/Mine/Lead.fxp', 'SurgeXTUserDefaults.xml']);
+    expect([...first.entries.keys()].sort()).toEqual(['Patches', 'Patches/Mine', 'Patches/Mine/Lead.fxp', 'VectorUserDefaults.xml']);
     expect(first.entries.get('Patches').kind).toBe(2);
     expect(Buffer.from(first.entries.get('Patches/Mine/Lead.fxp').data).equals(fxp)).toBe(true);
     // Folder, file, replace, remove: applied in order, written atomically.
-    expect(ops([[3, 'Patches/New'], [1, 'Patches/New/Pad.fxp', 'pad'], [1, 'Patches/New/Pad.fxp', 'pad 2'], [2, 'SurgeXTUserDefaults.xml']])).toEqual({ok: true, error: ''});
+    expect(ops([[3, 'Patches/New'], [1, 'Patches/New/Pad.fxp', 'pad'], [1, 'Patches/New/Pad.fxp', 'pad 2'], [2, 'VectorUserDefaults.xml']])).toEqual({ok: true, error: ''});
     expect(new TextDecoder().decode(user.read('/Patches/New/Pad.fxp'))).toBe('pad 2');
-    expect(user.stat('/SurgeXTUserDefaults.xml')).toBeNull();
+    expect(user.stat('/VectorUserDefaults.xml')).toBeNull();
     expect([...user.entries.keys()].some(k => k.includes('.wclap-partial')), 'no partial files').toBe(false);
     const second = list();
     expect(new TextDecoder().decode(second.entries.get('Patches/New/Pad.fxp').data)).toBe('pad 2');

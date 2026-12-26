@@ -1061,8 +1061,21 @@ bool SurgeVoice::process_block(QuadFilterChainState &Q, int Qe)
         }
     }
 
-    if (osc3 || ring23 || ((osc1 || osc2 || ring12) && (FMmode == fm_3to2to1)) ||
-        ((osc1 || ring12) && (FMmode == fm_2and3to1)))
+    auto fmAmount = [&](int carrier) {
+        const float depth = storage->db_to_linear(localcopy[scene->fm_depth.param_id_in_scene].f);
+        const float trim = localcopy[scene->fmInput[carrier].param_id_in_scene].f;
+        return trim == 0.f ? depth : depth * storage->db_to_linear(trim);
+    };
+    // Clear stale output on disabled oscillators, including FM and ring sources.
+    for (int i = 0; i < 3; ++i)
+        if (scene->oscillatorOff[i].val.b && osc[i])
+        {
+            mech::clear_block<BLOCK_SIZE_OS>(osc[i]->output);
+            mech::clear_block<BLOCK_SIZE_OS>(osc[i]->outputR);
+        }
+    if (!scene->oscillatorOff[2].val.b &&
+        (osc3 || ring23 || ((osc1 || osc2 || ring12) && (FMmode == fm_3to2to1)) ||
+         ((osc1 || ring12) && (FMmode == fm_2and3to1))))
     {
         osc[2]->process_block(
             noteShiftFromPitchParam(
@@ -1094,7 +1107,7 @@ bool SurgeVoice::process_block(QuadFilterChainState &Q, int Qe)
         }
     }
 
-    if (osc2 || ring12 || ring23 || (FMmode && osc1))
+    if (!scene->oscillatorOff[1].val.b && (osc2 || ring12 || ring23 || (FMmode && osc1)))
     {
         if (FMmode == fm_3to2to1)
         {
@@ -1104,7 +1117,7 @@ bool SurgeVoice::process_block(QuadFilterChainState &Q, int Qe)
                         octaveSize * scene->osc[1].octave.val.i,
                     1),
                 drift, is_wide, true,
-                storage->db_to_linear(localcopy[scene->fm_depth.param_id_in_scene].f));
+                fmAmount(1));
         }
         else
         {
@@ -1139,7 +1152,7 @@ bool SurgeVoice::process_block(QuadFilterChainState &Q, int Qe)
         }
     }
 
-    if (osc1 || ring12)
+    if (!scene->oscillatorOff[0].val.b && (osc1 || ring12))
     {
         if (FMmode == fm_2and3to1)
         {
@@ -1150,7 +1163,7 @@ bool SurgeVoice::process_block(QuadFilterChainState &Q, int Qe)
                         octaveSize * scene->osc[0].octave.val.i,
                     0),
                 drift, is_wide, true,
-                storage->db_to_linear(localcopy[scene->fm_depth.param_id_in_scene].f));
+                fmAmount(0));
         }
         else if (FMmode)
         {
@@ -1160,7 +1173,7 @@ bool SurgeVoice::process_block(QuadFilterChainState &Q, int Qe)
                         octaveSize * scene->osc[0].octave.val.i,
                     0),
                 drift, is_wide, true,
-                storage->db_to_linear(localcopy[scene->fm_depth.param_id_in_scene].f));
+                fmAmount(0));
         }
         else
         {
@@ -1468,6 +1481,8 @@ void SurgeVoice::SetQFB(QuadFilterChainState *Q, int e) // Q == 0 means init(ial
         if (scene->f2_cutoff_is_offset.val.b)
             cutoffB += cutoffA;
 
+        liveCutoff[0] = cutoffA;
+        liveCutoff[1] = cutoffB;
         CM[0].MakeCoeffs(cutoffA, localcopy[id_resoa].f,
                          static_cast<FilterType>(scene->filterunit[0].type.val.i),
                          static_cast<FilterSubType>(scene->filterunit[0].subtype.val.i), storage,

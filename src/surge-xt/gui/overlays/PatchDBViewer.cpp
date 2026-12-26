@@ -268,10 +268,10 @@ struct PatchDBSQLTreeViewItem : public SharedTreeViewItem
     bool mightContainSubItems() override { return true; }
     void paintItem(juce::Graphics &g, int width, int height) override
     {
-        // TODO: Surge XT logo
+        // TODO: Vector logo
         // g.setFont(skin->fontManager->getLatoAtSize(9));
         g.setColour(juce::Colours::black);
-        g.drawText("Surge XT", 2, 0, width - 2, height, juce::Justification::centredLeft);
+        g.drawText("Vector", 2, 0, width - 2, height, juce::Justification::centredLeft);
     }
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PatchDBSQLTreeViewItem);

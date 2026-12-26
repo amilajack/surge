@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#pragma once
+#include "SurgeGUIEditorTags.h"
+#include "widgets/ModulatableControlInterface.h"
+
+namespace VectorUI
+{
+inline const juce::Colour black{0xff0c0c0d}, panel{0xff262627}, rail{0xff19191a}, ink{0xffd4d4d7},
+    muted{0xffa3a3ac}, yellow{0xffffc900}, mint{0xff5eead4};
+
+inline void text(juce::Graphics &g, juce::Rectangle<int> r, const juce::String &str,
+                 juce::Colour colour = ink, int align = juce::Justification::centred)
+{
+    g.setColour(colour);
+    static auto inter = juce::Typeface::createSystemTypefaceFor(SurgeXTBinary::Inter_ttf,
+                                                                SurgeXTBinary::Inter_ttfSize);
+    g.setFont(juce::Font(juce::FontOptions(inter)).withHeight(12.f));
+    g.drawFittedText(str, r.reduced(2, 0), align, 1, .8f);
+}
+
+// The slider owns keyboard, accessibility and drag gestures. The adapter routes
+// all edits, including context clicks, through the editor's parameter callbacks.
+class Control final : public juce::Component,
+                      public Surge::GUI::IComponentTagValue,
+                      public Surge::Widgets::ModulatableControlInterface
+{
+    struct Dial final : juce::Slider
+    {
+        Control &owner;
+        explicit Dial(Control &c) : owner(c) {}
+        bool keyPressed(const juce::KeyPress &key) override
+        {
+            if (key == juce::KeyPress::returnKey)
+            {
+                owner.listener.controlModifierClicked(
+                    &owner, juce::ModifierKeys::rightButtonModifier, false);
+                return true;
+            }
+            const bool up = key == juce::KeyPress::upKey || key == juce::KeyPress::rightKey;
+            if (up || key == juce::KeyPress::downKey || key == juce::KeyPress::leftKey)
+            {
+                setValue(getValue() + (up ? 1 : -1) * std::max(.01, getInterval()),
+                         juce::sendNotificationSync);
+                return true;
+            }
+            return Slider::keyPressed(key);
+        }
+        void mouseDown(const juce::MouseEvent &e) override
+        {
+            if (e.mods.isPopupMenu())
+            {
+                owner.listener.controlModifierClicked(&owner, e.mods, false);
+                return;
+            }
+            Slider::mouseDown(e);
+        }
+        void mouseEnter(const juce::MouseEvent &e) override
+        {
+            Slider::mouseEnter(e);
+            owner.describe(owner.parameter);
+        }
+        void paint(juce::Graphics &g) override
+        {
+            auto bounds = getLocalBounds();
+            if (hasKeyboardFocus(true))
+            {
+                g.setColour(mint);
+                g.drawRect(bounds);
+            }
+            if (bounds.getHeight() < 45)
+            {
+                g.setColour(rail);
+                g.fillRect(bounds.reduced(1));
+                text(g, bounds.removeFromLeft(bounds.getWidth() / 2), owner.caption, muted);
+                text(g, bounds, owner.parameter.get_display(), yellow);
+                return;
+            }
+            text(g, bounds.removeFromTop(17), owner.caption, muted);
+            text(g, bounds.removeFromBottom(17), owner.parameter.get_display());
+            const auto mid = bounds.getCentre().toFloat();
+            const float radius = std::min(14.f, .42f * bounds.getHeight());
+            auto arc = [&](float from, float to, juce::Colour colour, float r) {
+                juce::Path p;
+                p.addCentredArc(mid.x, mid.y, r, r, 0, from, to, true);
+                g.setColour(colour);
+                g.strokePath(p, juce::PathStrokeType(2.f));
+            };
+            const float end = -2.45f + 4.9f * float(getValue());
+            arc(-2.45f, 2.45f, black, radius);
+            arc(-2.45f, end, yellow, radius);
+            if (owner.modValue != 0)
+                arc(end, juce::jlimit(-2.45f, 2.45f, end + 4.9f * owner.modValue), mint,
+                    radius + 3);
+        }
+    } dial{*this};
+
+    Surge::GUI::IComponentTagValue::Listener &listener;
+    Parameter &parameter;
+    juce::String caption;
+    std::function<void(Parameter &)> describe;
+    bool editing{false};
+    float value{};
+
+  public:
+    Control(Surge::GUI::IComponentTagValue::Listener &l, Parameter &p, juce::String label,
+            std::function<void(Parameter &)> hover)
+        : listener(l), parameter(p), caption(label.isEmpty() ? juce::String(p.get_name()) : label),
+          describe(std::move(hover))
+    {
+        dial.setTitle(p.get_full_name());
+        dial.setWantsKeyboardFocus(true);
+        dial.setName(p.get_full_name());
+        dial.setSliderStyle(juce::Slider::RotaryVerticalDrag);
+        dial.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+        dial.setRange(0., 1.,
+                      p.valtype == vt_bool  ? 1.
+                      : p.valtype == vt_int ? 1. / std::max(1, p.val_max.i - p.val_min.i)
+                                            : .001);
+        dial.setDoubleClickReturnValue(true, p.get_default_value_f01());
+        dial.textFromValueFunction = [this](double x) {
+            return juce::String(parameter.get_display(true, float(x)));
+        };
+        dial.onDragStart = [this] {
+            editing = true;
+            listener.controlBeginEdit(this);
+        };
+        dial.onDragEnd = [this] {
+            listener.controlEndEdit(this);
+            editing = false;
+        };
+        dial.onValueChange = [this] {
+            if (!editing)
+                listener.controlBeginEdit(this);
+            value = float(dial.getValue());
+            listener.valueChanged(this);
+            if (!editing)
+                listener.controlEndEdit(this);
+            describe(parameter);
+            dial.repaint();
+        };
+        addAndMakeVisible(dial);
+        refresh();
+    }
+    void resized() override { dial.setBounds(getLocalBounds()); }
+    uint32_t getTag() const override { return start_paramtags + parameter.id; }
+    float getValue() const override { return value; }
+    void setValue(float v) override
+    {
+        value = v;
+        dial.setValue(v, juce::dontSendNotification);
+    }
+    void refresh()
+    {
+        if (!editing && value != parameter.get_value_f01())
+            setValue(parameter.get_value_f01());
+    }
+    IComponentTagValue *asControlValueInterface() override { return this; }
+    juce::Component *asJuceComponent() override { return this; }
+};
+} // namespace VectorUI

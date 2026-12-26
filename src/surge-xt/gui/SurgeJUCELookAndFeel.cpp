@@ -222,7 +222,7 @@ void SurgeJUCELookAndFeel::drawDocumentWindowTitleBar(DocumentWindow &window, Gr
 
     auto wt = window.getName();
 
-    String surgeLabel = "Surge XT";
+    String surgeLabel = "Vector";
     String surgeVersion = Surge::Build::FullVersionStr;
     auto fontSurge = skin->fontManager->getLatoAtSize(14, juce::Font::bold);
     auto fontVersion = skin->fontManager->getFiraMonoAtSize(14, juce::Font::bold);
@@ -234,9 +234,9 @@ void SurgeJUCELookAndFeel::drawDocumentWindowTitleBar(DocumentWindow &window, Gr
     if (Surge::Build::IsRelease)
         surgeVersion = "";
 
-    if (wt != "Surge XT")
+    if (wt != "Vector")
     {
-        surgeLabel = "Surge XT -";
+        surgeLabel = "Vector -";
         surgeVersion = wt;
         fontVersion = fontSurge;
     }

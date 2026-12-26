@@ -31,7 +31,7 @@ const {values} = parseArgs({allowNegative: true, options: {
 }});
 const counts = values.instances.split(',').map(Number);
 const blocks = Number(values.blocks), frames = Number(values.frames), rate = 48000;
-const modulePath = values.module ?? [path.join(root, 'build-wclap/surge-xt.wclap/module.wasm'), path.join(root, 'build-wclap/wclap/module.wasm')].find(fs.existsSync);
+const modulePath = values.module ?? [path.join(root, 'build-wclap/vector.wclap/module.wasm'), path.join(root, 'build-wclap/wclap/module.wasm')].find(fs.existsSync);
 const harness = values.harness ?? path.join(root, 'build-reference/src/surge-web/surge-engine-reference');
 const factory = path.join(root, 'resources/data/patches_factory');
 // The first patch of eight categories: light and heavy, wavetable, FM, effects.
@@ -59,7 +59,7 @@ async function wclap(count) {
   const plugins = [];
   const start = performance.now();
   for (let i = 0; i < count; ++i) {
-    const plugin = module.createPlugin('org.surge-synth-team.surge-xt');
+    const plugin = module.createPlugin('com.amilajack.vector');
     plugin.activate(rate, frames, frames);
     const fxp = fs.readFileSync(path.join(factory, patches[i % patches.length]));
     if (!plugin.loadState(new Uint8Array(fxp.subarray(60)))) throw Error('state load failed: ' + patches[i % patches.length]);

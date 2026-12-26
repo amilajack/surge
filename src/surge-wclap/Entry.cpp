@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// clap_entry, the plug-in factory and the preset discovery factory of the Surge XT
+// clap_entry, the plug-in factory and the preset discovery factory of the Vector
 // WCLAP. One module instance hosts any number of plug-in instances: code, tables and
 // the parameter layout are shared; each instance owns only its engine.
 #include "Plugin.h"
@@ -49,7 +49,7 @@ const void *getFactory(const char *id)
         return nullptr;
     if (std::strcmp(id, CLAP_PLUGIN_FACTORY_ID) == 0)
         return &factory;
-    // Surge XT patches, as the desktop CLAP indexes them (Presets.h).
+    // Vector patches, as the desktop CLAP indexes them (Presets.h).
     if (std::strcmp(id, CLAP_PRESET_DISCOVERY_FACTORY_ID) == 0 ||
         std::strcmp(id, CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT) == 0)
         return &Presets::factory;
@@ -59,12 +59,12 @@ const void *getFactory(const char *id)
 
 const clap_plugin_descriptor_t descriptor{
     CLAP_VERSION_INIT,
-    "org.surge-synth-team.surge-xt",
-    "Surge XT",
-    "Surge Synth Team",
-    "https://surge-synthesizer.github.io/",
+    "com.amilajack.vector",
+    "Vector",
+    "Sonata",
+    "https://github.com/amilajack/sonata",
     "https://surge-synthesizer.github.io/manual-xt/",
-    "https://github.com/amilajack/surge",
+    "",
     Surge::Build::FullVersionStr,
     "Hybrid synthesizer (WebAssembly)",
     features,

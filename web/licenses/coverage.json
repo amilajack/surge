@@ -365,6 +365,12 @@
   ],
   "assets": [
     {
+      "prefix": "resources/fonts/Inter",
+      "components": [
+        "Inter"
+      ]
+    },
+    {
       "prefix": "resources/fonts-fallback/OFL-NotoEmoji",
       "components": [
         "Noto Emoji"

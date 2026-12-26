@@ -1,3 +1,45 @@
+# Vector
+
+Vector is Sonata’s hybrid synthesizer based on Surge XT by the Surge Synth Team. Its CLAP identifier is `com.amilajack.vector`. It uses a separate defaults file and user library. Keep Surge XT installed for projects that select it by ID.
+
+## Development
+
+The `feat/vector` branch shares its history with `amilajack/surge` at `feat/surge-wasm-browser`. The starting commit is `d878e3662fe1e36eb121806015e2fea37bf4db95`. Merge shared fixes from the browser branch after validating them in Surge. Sonata pins the two branches independently.
+
+Build with the submodules initialized. The native target names stay the same as upstream so the build scripts remain usable. The separate effects plug-in is off by default.
+
+```sh
+git submodule update --init --recursive
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_LTO=OFF
+cmake --build build --target surge-xt_CLAP surge-xt_VST3 surge-testrunner
+bash web/scripts/build.sh
+bash web/scripts/build-wclap.sh
+python3 web/scripts/package-wclap.py
+```
+
+The browser build uses the JUCE worker and the WCLAP sound module. Use the editor and DSP from the same build. Protocol 3 adds message 72, a live frame followed by the active voice records. The editor can read snapshots without traversing the audio thread’s voice lists.
+
+## Audio regression checks
+
+Build the reference engine in both checkouts with the same toolchain.
+
+```sh
+cmake -S . -B build-reference -G Ninja -DCMAKE_BUILD_TYPE=Release -DSURGE_ENGINE_ONLY=ON -DSURGE_BUILD_TESTRUNNER=OFF -DENABLE_LTO=OFF -DSURGE_SKIP_WERROR=ON
+cmake --build build-reference --target surge-engine-reference
+```
+
+From the clean Surge checkout, run `python3 /path/to/vector/web/scripts/audio-baseline.py record /path/to/references`. From Vector, run `python3 web/scripts/audio-baseline.py check /path/to/references`. Recording refuses an existing directory. Each reference is a three-second stereo float capture with a one-second MIDI note. The script records only repeatable renders.
+
+Run `npm ci --prefix web` and `npm test --prefix web -- wclap-parity.spec.js wclap-webview.spec.js` after building the WebAssembly module. Check the test count because the parity tests skip missing builds.
+
+## Distribution
+
+The engine retains the GPL-3.0-or-later license. The JUCE editor is distributed under AGPL-3.0. Preserve LICENSE, AUTHORS and the third-party notices. Supply complete corresponding source for every distributed build using `web/scripts/source-archive.py`. Inter is licensed under the SIL Open Font License in `resources/fonts/Inter-OFL.txt`.
+
+## Upstream Surge XT documentation
+
+The following describes the upstream project and its releases.
+
 # Surge XT
 
 **If you are a musician looking to use Surge XT, please download the appropriate binary

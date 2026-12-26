@@ -1,0 +1,20 @@
+{
+  "source": "d878e3662fe1e36eb121806015e2fea37bf4db95",
+  "storageSeed": 1592614637,
+  "note": 60,
+  "velocity": 100,
+  "gateSeconds": 1,
+  "durationSeconds": 3,
+  "stereoFloat32": {
+    "FM2-44100.f32": "a887b8ac3814512676ba8f83232b16ec9663de6ff5e3c88e368c78945df174df",
+    "FM2-48000.f32": "9a624ce3c1895dd79a5d200c2e879fdc6f238f4fc918ae2ed5914001433133e7",
+    "Saw-44100.f32": "7811ce7af356e1158a11f42a7d66f85438564b32d07aa71dbbbfacfc69f6c016",
+    "Saw-48000.f32": "6b83f00fc87d6d0fe2dc613db293f8a7d550ee7e8e6b43f3535f8a62ed513a9f",
+    "Modern-44100.f32": "eb8308645a2c4868d20733fd4979b0f8ae2ab9c1c39e6cd43b45d7fdfb4fb31a",
+    "Modern-48000.f32": "2f5162e5c5da8816b223eb3935fcbf5316533d4d1591b8901bd3ee8b2e8af212",
+    "Sine-44100.f32": "d21f04f358ddd7249df1ae335a4d1060cbe4a9679afd3e279d4a54972fad1b5b",
+    "Sine-48000.f32": "d5b46bcdb434b1b629bb25b6eb2133e914b0d856a2fa70f5b13cecde9cfcd33d",
+    "Wavetable-44100.f32": "1a83efbd6c1e7a4eca4f6e902b401b1c46c51570c3fcb31b82dfc7806b1045fd",
+    "Wavetable-48000.f32": "a7e2f99628c3675ffe83e2b34dc4e9c1408edcce9e689e3efeccebde90dc9882"
+  }
+}

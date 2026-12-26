@@ -41,8 +41,8 @@ namespace sst::surge_xt::preset_discovery
 #define PSOUT std::cout << "[preset] " << __LINE__ << " " << __func__ << " "
 
 static const clap_preset_discovery_provider_descriptor desc{
-    CLAP_VERSION, "org.surge-synth-team.surge-xt.preset-indexer", "Surge XT Presets",
-    "Surge Synth Team"};
+    CLAP_VERSION, "com.amilajack.vector.preset-indexer", "Vector Presets",
+    "Sonata"};
 
 struct PresetProvider
 {
@@ -83,7 +83,7 @@ struct PresetProvider
         storage = std::make_unique<SurgeStorage>(config);
 
         auto res = true;
-        auto fxp = clap_preset_discovery_filetype{"Surge XT Patch", "", "fxp"};
+        auto fxp = clap_preset_discovery_filetype{"Vector Patch", "", "fxp"};
         res = res && indexer->declare_filetype(indexer, &fxp);
 
         // PATH_MAX is unreliably available
@@ -93,7 +93,7 @@ struct PresetProvider
             char floc[pathSize];
             strncpy(floc, (storage->datapath / "patches_factory").u8string().c_str(), pathSize - 1);
             auto factory = clap_preset_discovery_location{
-                CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT, "Surge XT Factory Presets",
+                CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT, "Vector Factory Presets",
                 CLAP_PRESET_DISCOVERY_LOCATION_FILE, floc};
             res = res && indexer->declare_location(indexer, &factory);
         }
@@ -104,7 +104,7 @@ struct PresetProvider
             strncpy(tploc, (storage->datapath / "patches_3rdparty").u8string().c_str(),
                     pathSize - 1);
             auto third_party = clap_preset_discovery_location{
-                CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT, "Surge XT Third Party Presets",
+                CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT, "Vector Third Party Presets",
                 CLAP_PRESET_DISCOVERY_LOCATION_FILE, tploc};
             res = res && indexer->declare_location(indexer, &third_party);
         }
@@ -115,7 +115,7 @@ struct PresetProvider
             strncpy(uloc, storage->userPatchesPath.u8string().c_str(), pathSize - 1);
 
             auto userpatch = clap_preset_discovery_location{
-                CLAP_PRESET_DISCOVERY_IS_USER_CONTENT, "Surge XT User Presets",
+                CLAP_PRESET_DISCOVERY_IS_USER_CONTENT, "Vector User Presets",
                 CLAP_PRESET_DISCOVERY_LOCATION_FILE, uloc};
             res = res && indexer->declare_location(indexer, &userpatch);
         }
@@ -240,7 +240,7 @@ struct PresetProvider
         if (!res)
             return bail("Cannot begin preset");
 
-        clap_universal_plugin_id_t clp{"clap", "org.surge-synth-team.surge-xt"};
+        clap_universal_plugin_id_t clp{"clap", "com.amilajack.vector"};
         rcv->add_plugin_id(rcv, &clp);
 
         if (meta->Attribute("author"))

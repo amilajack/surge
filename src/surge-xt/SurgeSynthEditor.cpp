@@ -150,6 +150,7 @@ float SurgeVirtualKeyboard::getCurrentVelocity() const { return editor->midiKeyb
 SurgeSynthEditor::SurgeSynthEditor(SurgeSynthProcessor &p)
     : juce::AudioProcessorEditor(&p), processor(p)
 {
+    processor.surge->liveMonitor.enabled.store(true);
     // Marks this editor as the popup-scale anchor for the SURGE PATCH in
     // juce_TextEditor.cpp so TextEditor right-click menus inherit only the
     // host scale factor and not the UI zoom transform applied to frame.
@@ -301,6 +302,7 @@ SurgeSynthEditor::SurgeSynthEditor(SurgeSynthProcessor &p)
 
 SurgeSynthEditor::~SurgeSynthEditor()
 {
+    processor.surge->liveMonitor.enabled.store(false);
     idleTimer->stopTimer();
     sge->close();
 
@@ -463,7 +465,7 @@ void SurgeSynthEditor::reapplySurgeComponentColours()
     {
         if (auto dw = dynamic_cast<juce::DocumentWindow *>(p))
         {
-            dw->setName("Surge XT");
+            dw->setName("Vector");
 
             if (processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone)
             {

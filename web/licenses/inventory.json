@@ -148,6 +148,12 @@
       "bytes": 2746
     },
     {
+      "component": "Inter",
+      "source": "resources/fonts/Inter-OFL.txt",
+      "sha256": "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57",
+      "bytes": 4377
+    },
+    {
       "component": "Lato fonts",
       "source": "resources/fonts/OFL.txt",
       "sha256": "7d0a6c233c518d60264d50cfe51c1f8e56e32e3c96825485ded2c1afafd20e1e",

@@ -24,6 +24,7 @@
 #define SURGE_SRC_COMMON_SURGESYNTHESIZER_H
 #include "SurgeStorage.h"
 #include "SurgeVoice.h"
+#include "dsp/VectorLiveState.h"
 #include "Effect.h"
 #if SURGE_WEB
 #include "dsp/effects/ConvolutionReloadEdits.h"
@@ -219,6 +220,7 @@ class alignas(16) SurgeSynthesizer
     void releaseScene(int s);
     int calculateChannelMask(int channel, int key);
     void softkillVoice(int scene);
+    int effectivePolyphony(int scene) const;
     void enforcePolyphonyLimit(int scene, int margin);
     int getNonUltrareleaseVoices(int scene) const;
     int getNonReleasedVoices(int scene) const;
@@ -669,6 +671,8 @@ class alignas(16) SurgeSynthesizer
     std::atomic<int> modwheelCC{0}, pitchbendMIDIVal{0}, sustainpedalCC{0};
     std::atomic<bool> midiSoftTakeover{false};
 
+    VectorUI::LiveMonitor liveMonitor;
+    void publishLiveState() noexcept;
     float vu_peak[8]{};
     std::atomic<float> cpu_level{0.f};
 #if SURGE_WCLAP

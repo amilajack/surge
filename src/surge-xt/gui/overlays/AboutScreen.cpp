@@ -154,7 +154,7 @@ AboutScreen::AboutScreen()
     setAccessible(true);
     setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
     setWantsKeyboardFocus(true);
-    std::string version = std::string("About Surge XT ") + Surge::Build::FullVersionStr;
+    std::string version = std::string("About Vector ") + Surge::Build::FullVersionStr;
     setTitle(version);
     setDescription(version);
 
@@ -170,7 +170,7 @@ AboutScreen::~AboutScreen() noexcept = default;
 
 void AboutScreen::populateData()
 {
-    std::string version = std::string("Surge XT ") + Surge::Build::FullVersionStr;
+    std::string version = std::string("Vector ") + Surge::Build::FullVersionStr;
     std::ostringstream oss;
     oss << Surge::Build::BuildDate << " @ " << Surge::Build::BuildTime << " on '"
         << Surge::Build::BuildHost << "/" << Surge::Build::BuildLocation << "' with '"
@@ -206,6 +206,7 @@ void AboutScreen::populateData()
 
     lowerLeft.clear();
     lowerLeft.emplace_back("Version:", version, "");
+    lowerLeft.emplace_back("Based on:", "Surge XT by the Surge Synth Team", "");
     lowerLeft.emplace_back("Build Info:", buildinfo, "");
     lowerLeft.emplace_back("System Info:", system, "");
 
@@ -388,7 +389,7 @@ void AboutScreen::resized()
 
         addLabel(
             std::string("Copyright 2005-") + Surge::Build::BuildYear +
-                " by Vember Audio and individual contributors in the Surge Synth Team, released "
+                " by Vember Audio and individual contributors in the Sonata, released "
                 "under the GNU GPL v3 license",
             600);
 

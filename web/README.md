@@ -869,7 +869,7 @@ compiled to Wasm, with its editor as a `clap.webview/3` page. A host that runs
 WCLAPs (a DAW's DSP worker, a browser page, a native bridge) loads the bundle:
 
 ```
-surge-xt.wclap/
+vector.wclap/
   module.wasm      the plug-in: CLAP over the headless engine (GPL-3.0-or-later)
   factory/patches_factory/
                    the factory patches as .fxp files: the plug-in's preset
@@ -884,13 +884,13 @@ surge-xt.wclap/
 Build and package (the editor comes from `build-web`, the module from `build-wclap`):
 
 ```sh
-bash web/scripts/build.sh          # includes the surge-xt-wclap-ui target
+bash web/scripts/build.sh          # includes the vector-wclap-ui target
 bash web/scripts/build-wclap.sh    # build-wclap/wclap/module.wasm
 python3 web/scripts/package-wclap.py
 ```
 
-`package-wclap.py` writes `build-wclap/surge-xt.wclap/` and a reproducible
-`surge-xt.wclap.tar.gz` (sorted entries, fixed owners, permissions and gzip
+`package-wclap.py` writes `build-wclap/vector.wclap/` and a reproducible
+`vector.wclap.tar.gz` (sorted entries, fixed owners, permissions and gzip
 header, timestamps from the commit) and refuses any shipped file that contains a
 build path; objects compile with `-ffile-prefix-map`.
 
@@ -1005,7 +1005,7 @@ build path; objects compile with `-ffile-prefix-map`.
 
 ### The editor page
 
-`ui/index.html` runs the unchanged JUCE editor (the `surge-xt-wclap-ui` target)
+`ui/index.html` runs the unchanged JUCE editor (the `vector-wclap-ui` target)
 on a stand-in `SurgeSynthProcessor` that never renders. It reaches the plug-in
 only by posting `ArrayBuffer`s to `window.parent` and receiving them as messages
 (`src/surge-wclap/Protocol.h`, `src/surge-web/juce/BrowserWclapUi.cpp`):
@@ -1046,7 +1046,7 @@ only by posting `ArrayBuffer`s to `window.parent` and receiving them as messages
   plays the plug-in.
 
 The page loads everything with `fetch()` relative to itself: `support.js`,
-`library.js`, `surge-xt-wclap-ui.js` (started from a blob, which also starts its
+`library.js`, `vector-wclap-ui.js` (started from a blob, which also starts its
 threads), the `.wasm` and the font package, and the factory library on demand.
 It therefore works where a host serves the bundle at a URL and where it builds a
 `srcdoc` document from `get_resource` and answers the page's `fetch()` through a

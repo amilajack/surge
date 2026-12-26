@@ -400,6 +400,7 @@ class Parameter
     Parameter &operator=(Parameter &&) = default;
 
   private:
+    friend class SurgePatch;
     Parameter *assign(ParameterIDCounter::promise_t id, int pid, const char *name,
                       const char *dispname, const std::string_view altOSCname, int ctrltype,
 

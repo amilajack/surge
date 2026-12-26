@@ -38,7 +38,7 @@ MainFrame::MainFrame()
 {
     setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
     setAccessible(true);
-    setDescription("Surge XT");
+    setDescription("Vector");
     setTitle("Main Frame");
 }
 

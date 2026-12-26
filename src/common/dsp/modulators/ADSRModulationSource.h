@@ -459,6 +459,7 @@ class ADSRModulationSource : public ModulationSource
         }
     }
 
+    float getPhase() const noexcept { return phase; }
     int getEnvState() { return envstate; }
 
   private:
