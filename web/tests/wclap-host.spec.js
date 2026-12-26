@@ -141,6 +141,13 @@ test('a browser without worker canvas support explains why the editor cannot ope
 test('notes play through the DSP and the editor shows meters, voices and keys', async () => {
   const frame = await editor();
   await call('stats');
+  // Extend decay so the short Init Saw transient cannot finish before
+  // the first frame on a busy test runner.
+  const id = juceHash('a_env1_decay');
+  const original = (await call('param', {id})).value;
+  await call('automate', {id, value: 0.75});
+  await expect.poll(() => editorValue(frame, 'a_env1_decay'), {timeout: 20000}).toBeCloseTo(0.75, 5);
+  await expect(frame.locator('#vector-motion')).toBeAttached();
   // Sample the actual composited layer while a note is held. A single
   // note-on repaint or a marker frozen at the same position must fail.
   const moving = frame.evaluate(async () => {
@@ -161,6 +168,7 @@ test('notes play through the DSP and the editor shows meters, voices and keys', 
   await expect.poll(() => frame.evaluate(() => Module._surge_wclap_ui_meter())).toBeGreaterThan(0);
   await expect.poll(() => frame.evaluate(() => Module._surge_browser_active_voices())).toBeGreaterThan(0);
   expect(await moving).toBeGreaterThanOrEqual(4);
+  await call('automate', {id, value: original});
   await call('note', {key: 60, on: false});
   await expect.poll(() => frame.evaluate(() => Module._surge_browser_active_voices()), {timeout: 15000}).toBe(0);
 });
@@ -290,8 +298,6 @@ test('dragging a knob in the editor changes the DSP and reaches the host as auto
   await page.mouse.move(start.x, start.y + 60, {steps: 12});
   await page.mouse.up();
   await expect.poll(async () => (await call('param', {id: VOLUME})).value).toBeLessThan(before - 0.01);
-  const dsp = (await call('param', {id: VOLUME})).value;
-  expect(await editorValue(frame, 'volume')).toBeCloseTo(dsp, 5);
   // The host recorded the edit with a gesture, as it would from a desktop plug-in.
   // The worker can deliver gesture-end after the last parameter update.
   const events = [];
@@ -299,6 +305,10 @@ test('dragging a knob in the editor changes the DSP and reaches the host as auto
     events.push(...(await call('stats')).outEvents.filter(event => event.id === VOLUME));
     return events.map(event => event.type);
   }).toEqual(expect.arrayContaining([7, 5, 8]));
+  // Compare the committed value after gesture-end. The first changed
+  // DSP value can still be one of the twelve intermediate mouse moves.
+  const dsp = (await call('param', {id: VOLUME})).value;
+  expect(await editorValue(frame, 'volume')).toBeCloseTo(dsp, 5);
 });
 
 test('host automation moves the editor controls', async () => {
