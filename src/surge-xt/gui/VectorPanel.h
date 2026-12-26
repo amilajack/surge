@@ -32,7 +32,7 @@ class Panel final : public juce::Component
     template <class Function>
     juce::TextButton *button(Rect r, juce::String name, Function action, bool selected = false)
     {
-        auto &b = *buttons.emplace_back(std::make_unique<juce::TextButton>(name));
+        auto &b = *buttons.emplace_back(std::make_unique<Button>(name));
         b.setTitle(name);
         b.setColour(juce::TextButton::buttonColourId, selected ? yellow : rail);
         b.setColour(juce::TextButton::textColourOffId, selected ? black : ink);
@@ -106,6 +106,9 @@ class Panel final : public juce::Component
         for (int i = 0; i < 8; ++i)
         {
             auto &slider = *macros[i];
+            auto name = juce::String(engine.storage.getPatch().CustomControllerLabel[i]);
+            slider.setTitle(juce::String(i + 1) + "  " +
+                            (name.isEmpty() || name == "-" ? "Macro" : name));
             slider.setBounds(4 + (i % 2) * 90, 473 + (i / 2) * 80, 86, 73);
             slider.setVisible(true);
         }
@@ -660,12 +663,12 @@ class Panel final : public juce::Component
         setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
         for (int i = 0; i < 8; ++i)
         {
-            macros[i] = std::make_unique<juce::Slider>();
+            macros[i] = std::make_unique<Macro>();
             auto &m = *macros[i];
             m.setTitle("Macro " + juce::String(i + 1));
             m.setSliderStyle(juce::Slider::RotaryVerticalDrag);
             m.setRange(0, 1, .001);
-            m.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 82, 18);
+            m.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
             m.setColour(juce::Slider::rotarySliderFillColourId, yellow);
             m.onDragStart = [this, i] { editor.juceEditor->beginMacroEdit(i); };
             m.onDragEnd = [this, i] { editor.juceEditor->endMacroEdit(i); };
@@ -727,12 +730,18 @@ class Panel final : public juce::Component
                 if (plots[i].update(engine.storage,
                                     engine.storage.getPatch().fx[order[(rack + i) % 16]]))
                     repaint(463, 83 + i * 125, 206, 68);
+        const auto previousCount = live.frame.count;
+        const auto oldPeak = live.frame.peak[0], oldRms = live.frame.rms[0];
         if (engine.liveMonitor.snapshots.consume(live))
         {
+            auto priorNotes = keys.readout();
             keys.update(live);
-            repaint(420, 801, 680, 31);
-            repaint(980, 902, 460, 22);
-            if (page == 0)
+            if (priorNotes != keys.readout())
+                repaint(420, 801, 568, 31);
+            if (oldPeak != live.frame.peak[0] || oldRms != live.frame.rms[0] ||
+                previousCount != live.frame.count)
+                repaint(980, 902, 460, 22);
+            if (page == 0 && (previousCount || live.frame.count))
             {
                 repaint(186, 472, 358, 200);
                 repaint(546, 497, 551, 135);

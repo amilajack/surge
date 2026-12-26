@@ -18,6 +18,49 @@ inline void text(juce::Graphics &g, juce::Rectangle<int> r, const juce::String &
     g.drawFittedText(str, r.reduced(2, 0), align, 1, .8f);
 }
 
+// Use the same embedded typeface as the dials in worker and desktop builds.
+class Button final : public juce::TextButton
+{
+  public:
+    using juce::TextButton::TextButton;
+    void paintButton(juce::Graphics &g, bool over, bool pressed) override
+    {
+        auto bg = findColour(buttonColourId);
+        g.setColour(pressed ? bg.darker(.2f) : over ? bg.brighter(.12f) : bg);
+        g.fillRect(getLocalBounds());
+        VectorUI::text(g, getLocalBounds(), getButtonText(), findColour(textColourOffId));
+        if (hasKeyboardFocus(false))
+        {
+            g.setColour(mint);
+            g.drawRect(getLocalBounds(), 2);
+        }
+    }
+};
+class Macro final : public juce::Slider
+{
+  public:
+    void paint(juce::Graphics &g) override
+    {
+        auto r = getLocalBounds();
+        text(g, r.removeFromTop(18), getTitle(), muted);
+        text(g, r.removeFromBottom(18), juce::String(juce::roundToInt(getValue() * 100)) + " %");
+        for (int i = 0; i < 2; ++i)
+        {
+            auto c = r.getCentre().toFloat();
+            juce::Path arc;
+            arc.addCentredArc(c.x, c.y, 14, 14, 0, -2.45f,
+                              -2.45f + 4.9f * (i ? float(getValue()) : 1.f), true);
+            g.setColour(i ? yellow : black);
+            g.strokePath(arc, juce::PathStrokeType(2));
+        }
+        if (hasKeyboardFocus(false))
+        {
+            g.setColour(mint);
+            g.drawRect(getLocalBounds());
+        }
+    }
+};
+
 // The slider owns keyboard, accessibility and drag gestures. The adapter routes
 // all edits, including context clicks, through the editor's parameter callbacks.
 class Control final : public juce::Component,

@@ -93,6 +93,7 @@ test('the host opens the editor page from get_resource in a sandboxed, isolated 
   expect(editorSize[0] / editorSize[1]).toBeCloseTo(1440 / 924, 2);
   await expect.poll(async () => [Number(await iframe.getAttribute('width')), Number(await iframe.getAttribute('height'))])
     .toEqual(editorSize);
+  if (process.env.VECTOR_SCREENSHOT) await iframe.screenshot({path: process.env.VECTOR_SCREENSHOT});
 });
 
 test('a browser without worker canvas support explains why the editor cannot open', async ({browser}) => {

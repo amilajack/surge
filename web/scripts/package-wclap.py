@@ -163,6 +163,7 @@ def assemble(target, dsp, ui):
     support = ''.join(f'// --- {name}\n' + (ROOT / 'web/browser' / name).read_text() + '\n' for name in SUPPORT)
     (target / 'ui/support.js').write_text(support)
     shutil.copyfile(ROOT / 'web/browser/library.js', target / 'ui/library.js')
+    shutil.copytree(ROOT / 'resources/fonts-fallback', target / 'ui/fonts-fallback')
     copy_patches(target)
     publish_library(target / 'ui/library')
     shutil.copyfile(ROOT / 'LICENSE', target / 'LICENSE')

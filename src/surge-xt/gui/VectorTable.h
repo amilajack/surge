@@ -15,7 +15,7 @@ class Table final : public juce::Component
     float morph{}, low{}, high{};
     SurgeStorage *storage{};
     Surge::Widgets::OscillatorWaveformDisplay *display{};
-    juce::TextButton select;
+    Button select;
     static constexpr const char *names[] = {"Box",        "Stack",          "Ridgeline",
                                             "Polar",      "Filmstrip",      "Harmonic map",
                                             "Morph band", "Table vs output"};
@@ -46,6 +46,7 @@ class Table final : public juce::Component
     {
         setInterceptsMouseClicks(false, true);
         select.setTitle("Wavetable view");
+        select.setColour(juce::TextButton::textColourOffId, ink);
         select.setColour(juce::TextButton::buttonColourId, rail);
         select.setBounds(175, 0, 124, 22);
         addAndMakeVisible(select);
