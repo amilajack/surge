@@ -74,6 +74,7 @@ canvas{position:absolute;touch-action:none}
   const enqueue = buffer => {
     if (stopped) return;
     const type = new Uint8Array(buffer, 0, 1)[0];
+    globalThis.VectorMotion?.receive(type, buffer);
     // Meters, live voice snapshots and scope samples are replaceable; state, parameters and file
     // replies must keep their order. Never build a frame backlog on the page.
     if (type === 65 || type === 66 || type === 72) {
@@ -222,6 +223,7 @@ canvas{position:absolute;touch-action:none}
       document.addEventListener('visibilitychange', visibility);
       visibility();
       worker.addEventListener('message', event => {
+        if (event.data?.vectorView) { globalThis.VectorMotion?.configure(event.data.vectorView); return; }
         if (event.data?.surgeMessageDone) {
           outstanding = false;
           deliver();

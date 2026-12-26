@@ -141,10 +141,26 @@ test('a browser without worker canvas support explains why the editor cannot ope
 test('notes play through the DSP and the editor shows meters, voices and keys', async () => {
   const frame = await editor();
   await call('stats');
+  // Sample the actual composited layer while a note is held. A single
+  // note-on repaint or a marker frozen at the same position must fail.
+  const moving = frame.evaluate(async () => {
+    const layer = document.getElementById('vector-motion');
+    const ctx = layer.getContext('2d');
+    const positions = new Set();
+    const end = performance.now() + 5000;
+    while (performance.now() < end && positions.size < 4) {
+      await new Promise(resolve => setTimeout(resolve, 35));
+      const pixels = ctx.getImageData(187, 525, 357, 1).data;
+      const x = pixels.findIndex((v, i) => i % 4 === 3 && v > 100);
+      if (x >= 0) positions.add(x);
+    }
+    return positions.size;
+  });
   await call('note', {key: 60, velocity: 0.8, on: true});
   await expect.poll(async () => (await call('stats')).peak, {timeout: 10000}).toBeGreaterThan(0.01);
   await expect.poll(() => frame.evaluate(() => Module._surge_wclap_ui_meter())).toBeGreaterThan(0);
   await expect.poll(() => frame.evaluate(() => Module._surge_browser_active_voices())).toBeGreaterThan(0);
+  expect(await moving).toBeGreaterThanOrEqual(4);
   await call('note', {key: 60, on: false});
   await expect.poll(() => frame.evaluate(() => Module._surge_browser_active_voices()), {timeout: 15000}).toBe(0);
 });

@@ -23,6 +23,7 @@ class Panel final : public juce::Component
     bool sustain{};
     Sources sources;
     LiveState live{};
+    static inline const LiveState silent{};
     std::vector<std::unique_ptr<Control>> controls;
     std::vector<std::unique_ptr<juce::TextButton>> buttons;
     using Rect = juce::Rectangle<int>;
@@ -440,6 +441,87 @@ class Panel final : public juce::Component
         std::vector<float> parameters;
     };
     std::array<Curve, 4> curves;
+    // The WCLAP page composites live indicators over the worker canvas. Only
+    // ship geometry when the patch, projection or selected view changes.
+    bool composite{};
+    unsigned geometry{};
+#if defined(__EMSCRIPTEN__)
+    std::vector<unsigned> sentView;
+    void publishView()
+    {
+        const bool visible = isVisible() && !editor.isAnyOverlayOpenAtAll();
+        std::vector<unsigned> view{unsigned(visible),
+                                   unsigned(page),
+                                   unsigned(editor.current_scene),
+                                   unsigned(filter),
+                                   unsigned(envelope),
+                                   unsigned(lfo),
+                                   unsigned(timeline),
+                                   geometry};
+        for (auto &t : tables)
+        {
+            view.push_back(t.version());
+            view.push_back(t.view());
+        }
+        if (view == sentView)
+            return;
+        sentView = view;
+        const auto &eg = engine.storage.getPatch().scene[editor.current_scene].adsr[envelope];
+        // clang-format off
+        EM_ASM({
+            globalThis.vectorView =( { visible: !!$0, page: $1, scene: $2, filter: $3, envelope: $4,
+                lfo: $5, timeline: !!$6, attack: $7, decay: $8, release: $9, curves: [], tables: [], fx: [] } );
+        }, visible, page, editor.current_scene, filter, envelope, lfo, timeline,
+            std::exp2(eg.a.val.f), std::exp2(eg.d.val.f), std::exp2(eg.r.val.f));
+        // clang-format on
+        auto sendPath = [](int slot, int line, const juce::Path &path, float value) {
+            std::vector<float> points;
+            juce::PathFlatteningIterator it(path);
+            while (it.next())
+            {
+                if (points.empty())
+                    points.insert(points.end(), {it.x1, it.y1});
+                points.insert(points.end(), {it.x2, it.y2});
+            }
+            // clang-format off
+            EM_ASM({
+                const points = HEAPF32.slice($2 >> 2, ($2 >> 2) + $3);
+                const v = globalThis.vectorView;
+                if ($1 < 0) v.curves[$0] = ({points, cutoff: $4});
+                else {
+                    if (!v.fx[$0]) v.fx[$0] = ({lines: [], seconds: $4});
+                    v.fx[$0].lines.push(points);
+                }
+            }, slot, line, points.data(), points.size(), value);
+            // clang-format on
+        };
+        if (visible && page == 0)
+        {
+            for (int i = 0; i < 4; ++i)
+                sendPath(i, -1, curves[i].path,
+                         i < 2 && curves[i].parameters.size() > 2 ? curves[i].parameters[2] : 0.f);
+            for (int i = 0; i < 3; ++i)
+            {
+                auto &t = tables[i];
+                if (!t.view() || !t.frames())
+                    continue;
+                // clang-format off
+                EM_ASM({
+                    globalThis.vectorView.tables[$0] = ({mode:$1, count:$2, total:$3, steps:$4,
+                        samples:HEAPF32.slice($5 >> 2, ($5 >> 2) + $2 * $4)});
+                }, i, t.view(), t.frames(), t.frameCount(), t.resolution(), t.overview());
+                // clang-format on
+            }
+        }
+        if (visible && page == 2)
+            for (int i = 0; i < 6; ++i)
+                if (plots[i].sweepSeconds())
+                    for (int j = 0; j < 4; ++j)
+                        if (!plots[i].tracePath(j).isEmpty())
+                            sendPath(i, j, plots[i].tracePath(j), plots[i].sweepSeconds());
+        EM_ASM({ postMessage({vectorView : globalThis.vectorView}); });
+    }
+#endif
     void updateCurves()
     {
         auto &patch = engine.storage.getPatch();
@@ -459,6 +541,7 @@ class Panel final : public juce::Component
             if (params == curve.parameters)
                 continue;
             curve.parameters = std::move(params);
+            ++geometry;
             curve.path.clear();
             std::vector<juce::Point<float>> response;
             if (f.type.val.i != 0)
@@ -518,6 +601,7 @@ class Panel final : public juce::Component
             if (values == curve.parameters)
                 continue;
             curve.parameters = std::move(values);
+            ++geometry;
             curve.path.clear();
             ADSRModulationSource adsr;
             std::unique_ptr<LFOModulationSource> source;
@@ -1068,6 +1152,9 @@ class Panel final : public juce::Component
         : editor(e), engine(s), keys(e.juceEditor->processor.midiKeyboardState, s.storage)
     {
         setOpaque(true);
+#if defined(__EMSCRIPTEN__)
+        composite = EM_ASM_INT({ return !!globalThis.SurgeWorkerCanvas; });
+#endif
         setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
         for (int i = 0; i < 8; ++i)
         {
@@ -1132,7 +1219,12 @@ class Panel final : public juce::Component
     }
     void tick()
     {
-        keys.updateAudio(isVisible(), editor.isAnyOverlayPresent(SurgeGUIEditor::OSCILLOSCOPE));
+        keys.updateAudio(isVisible(), editor.isAnyOverlayPresent(SurgeGUIEditor::OSCILLOSCOPE),
+                         composite && page == 1);
+#if defined(__EMSCRIPTEN__)
+        if (composite && !isVisible())
+            publishView();
+#endif
         if (!isVisible())
             return;
         auto &mappingPatch = engine.storage.getPatch();
@@ -1167,13 +1259,20 @@ class Panel final : public juce::Component
         if (page == 0)
         {
             for (int i = 0; i < 3; ++i)
-                tables[i].update(live, editor.current_scene, i,
+                tables[i].update(composite ? silent : live, editor.current_scene, i,
                                  reach[mappingPatch.scene[editor.current_scene].osc[i].p[0].id]);
         }
         if (page == 2)
             for (int i = 0; i < 6; ++i)
                 if (plots[i].update(engine.storage, engine.storage.getPatch().fx[slotAt(i)]))
+                {
+                    ++geometry;
                     repaint(402, 46 + i * 120, 232, 120);
+                }
+#if defined(__EMSCRIPTEN__)
+        if (composite)
+            publishView();
+#endif
         const auto previousCount = live.frame.count;
         const auto oldPeak = live.frame.peak[0], oldRms = live.frame.rms[0];
         if (engine.liveMonitor.snapshots.consume(live))
@@ -1204,7 +1303,7 @@ class Panel final : public juce::Component
             if (oldPeak != live.frame.peak[0] || oldRms != live.frame.rms[0] ||
                 previousCount != live.frame.count)
                 repaint(980, 902, 460, 22);
-            if (page == 0 && (previousCount || live.frame.count))
+            if (!composite && page == 0 && (previousCount || live.frame.count))
             {
                 repaint(186, 518, 912, 151);
                 repaint(1099, 122, 340, 160);
@@ -1419,6 +1518,8 @@ class Panel final : public juce::Component
                 }
                 g.setColour(i ? mint : yellow);
                 g.strokePath(curves[i + 2].path, juce::PathStrokeType(1.6f));
+                if (composite)
+                    continue;
                 for (unsigned j = 0; j < live.frame.count; ++j)
                 {
                     const auto &v = live.voices[j];
@@ -1428,7 +1529,32 @@ class Panel final : public juce::Component
                     float phase =
                         i ? (lfo < 6 ? v.lfo[lfo] : live.frame.scenes[v.scene].lfo[lfo - 6])
                           : eg.phase;
-                    float level = i ? .5f : eg.level;
+                    float level = eg.level;
+                    if (!i && !timeline)
+                    {
+                        auto &env = scene.adsr[envelope];
+                        const float attack = std::exp2(env.a.val.f), decay = std::exp2(env.d.val.f);
+                        const float gate = attack + decay + .35f, release = std::exp2(env.r.val.f);
+                        auto start = starts.find(v.id);
+                        if (eg.stage >= s_release)
+                            phase = (gate + release * (1.f - eg.phase)) / (gate + release);
+                        else if (start != starts.end())
+                            phase = std::min(gate, float((juce::Time::getMillisecondCounterHiRes() -
+                                                          start->second) *
+                                                         .001)) /
+                                    (gate + release);
+                    }
+                    if (i && !timeline)
+                    {
+                        phase = (2.f + phase) / 3.f;
+                        juce::PathFlatteningIterator line(curves[3].path);
+                        while (line.next())
+                            if (line.x2 >= 661 + phase * 432)
+                            {
+                                level = (662 - line.y2) / 138;
+                                break;
+                            }
+                    }
                     if (timeline)
                     {
                         auto start = starts.find(v.id);
@@ -1438,6 +1564,16 @@ class Panel final : public juce::Component
                                       2000.);
                         if (phase > 1)
                             continue;
+                        if (i)
+                        {
+                            juce::PathFlatteningIterator line(curves[3].path);
+                            while (line.next())
+                                if (line.x2 >= 189 + phase * 903)
+                                {
+                                    level = (631 - line.y2) / 52;
+                                    break;
+                                }
+                        }
                         g.setColour(ink.withAlpha(.45f));
                         g.drawVerticalLine(189 + int(903 * phase), r.getY(), r.getBottom());
                     }
@@ -1501,6 +1637,8 @@ class Panel final : public juce::Component
                          f == filter ? black : ink);
                     break;
                 }
+                if (composite)
+                    continue;
                 const Voice *latest = nullptr;
                 for (unsigned j = 0; j < live.frame.count; ++j)
                     if (live.voices[j].scene == editor.current_scene &&
@@ -1523,7 +1661,7 @@ class Panel final : public juce::Component
                     }
                 }
             }
-            for (unsigned j = 0; j < live.frame.count; ++j)
+            for (unsigned j = 0; !composite && j < live.frame.count; ++j)
             {
                 auto &v = live.voices[j];
                 if (v.scene != editor.current_scene)

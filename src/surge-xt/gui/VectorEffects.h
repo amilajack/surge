@@ -148,6 +148,12 @@ class EffectPlot
         }
         return true;
     }
+    // A cycle in the delay and phaser plots spans six and two seconds respectively.
+    float sweepSeconds() const
+    {
+        return type == fxt_chorus4 ? 6.f : type == fxt_phaser ? 2.f : 0.f;
+    }
+    const juce::Path &tracePath(int i) const { return paths[i]; }
     void paint(juce::Graphics &g, int y)
     {
         if (paths[0].isEmpty())

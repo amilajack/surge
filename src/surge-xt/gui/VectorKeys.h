@@ -197,7 +197,7 @@ class Keys final : public juce::MidiKeyboardComponent
         if (ownsAudio)
             storage.audioOut.unsubscribe();
     }
-    void updateAudio(bool enabled, bool overlay)
+    void updateAudio(bool enabled, bool overlay, bool mixScope)
     {
 #if defined(__EMSCRIPTEN__)
         if (projectMask != projectPitchClasses)
@@ -207,13 +207,21 @@ class Keys final : public juce::MidiKeyboardComponent
         }
 #endif
         // The oscilloscope owns the single-consumer FIFO for its entire lifetime.
-        if (overlay || !enabled || (mode != 8 && mode != 10))
+        if (overlay || !enabled || (!mixScope && mode != 8 && mode != 10))
         {
             if (ownsAudio && !overlay)
                 storage.audioOut.unsubscribe();
             if (ownsAudio)
                 repaint();
             ownsAudio = false;
+            return;
+        }
+        if (mixScope && mode != 8 && mode != 10)
+        {
+            if (!ownsAudio || !storage.audioOut.subscribed())
+                storage.audioOut.subscribe();
+            ownsAudio = true;
+            storage.audioOut.popall();
             return;
         }
         if (!analysis)

@@ -11,6 +11,7 @@ class Table final : public juce::Component
     using Samples = std::array<float, steps>;
     std::array<Samples, rows> samples{};
     std::array<std::array<float, 32>, rows> spectrum{};
+    unsigned revision{};
     int count{}, total{}, mode{1}, active{};
     float morph{}, low{}, high{};
     SurgeStorage *storage{};
@@ -42,6 +43,12 @@ class Table final : public juce::Component
     }
 
   public:
+    unsigned version() const { return revision; }
+    int view() const { return isVisible() ? mode : 0; }
+    int frames() const { return count; }
+    int frameCount() const { return total; }
+    const float *overview() const { return samples.front().data(); }
+    static constexpr int resolution() { return steps; }
     Table()
     {
         setInterceptsMouseClicks(false, true);
@@ -82,15 +89,20 @@ class Table final : public juce::Component
         auto &o = *display->oscdata;
         float pos = juce::jlimit(0.f, 1.f, o.p[0].val.f);
         float lo = std::max(0.f, pos + reach.low), hi = std::min(1.f, pos + reach.high);
+        const Voice *latest = nullptr;
         for (unsigned i = 0; i < state.frame.count; ++i)
         {
             auto &voice = state.voices[i];
             if (voice.scene != sc)
                 continue;
+            if (!latest || latest->id < voice.id)
+                latest = &voice;
             float current = juce::jlimit(0.f, 1.f, voice.morph[index]);
             lo = std::min(lo, current);
             hi = std::max(hi, current);
         }
+        if (latest && std::isfinite(latest->morph[index]))
+            pos = juce::jlimit(0.f, 1.f, latest->morph[index]);
         bool changed = false;
         {
             std::unique_lock<std::mutex> guard(storage->waveTableDataMutex, std::try_to_lock);
@@ -102,6 +114,7 @@ class Table final : public juce::Component
             {
                 if (count)
                 {
+                    ++revision;
                     count = 0;
                     repaint();
                 }
@@ -115,6 +128,7 @@ class Table final : public juce::Component
                 auto *data = wt.TableF32WeakPointers[0][j * (n - 1) / std::max(count - 1, 1)];
                 if (!data)
                 {
+                    ++revision;
                     count = 0;
                     return;
                 }
@@ -128,6 +142,8 @@ class Table final : public juce::Component
                 }
             }
         }
+        if (changed)
+            ++revision;
         if (changed && mode == 5)
             analyse();
         if (changed || pos != morph || lo != low || hi != high)
