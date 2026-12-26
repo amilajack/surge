@@ -40,6 +40,9 @@ target_compile_definitions(surge-juce-browser PUBLIC
   JUCE_PLUGINHOST_VST=0 JUCE_PLUGINHOST_VST3=0 JUCE_PLUGINHOST_AU=0
   JUCE_PLUGINHOST_LADSPA=0 JUCE_PLUGINHOST_LV2=0)
 set(binary_dir ${CMAKE_CURRENT_BINARY_DIR}/binary)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${CMAKE_SOURCE_DIR}/resources/surge-xt/memory-skin.xml
+  ${CMAKE_SOURCE_DIR}/web/scripts/binary-data.py)
 execute_process(COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/web/scripts/binary-data.py ${CMAKE_SOURCE_DIR} ${binary_dir} COMMAND_ERROR_IS_FATAL ANY)
 add_library(surge-xt-browser-editor STATIC ${binary_dir}/SurgeXTBinary.cpp)
 set(PROJECT_NAME surge-xt-browser-editor)
