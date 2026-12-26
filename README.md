@@ -37,8 +37,9 @@ Run `node web/scripts/compare-surge.mjs /path/to/surge/build-wclap/wclap/module.
 For a quick check of the note mapping, chord labels and live data transport, run:
 
 ```sh
-c++ -std=c++20 -O2 src/surge-web/VectorMonitorCheck.cpp -o build-reference/vector-monitor-check
-build-reference/vector-monitor-check
+cmake --build build-reference --target vector-monitor-check vector-engine-check
+build-reference/src/surge-web/vector-monitor-check
+build-reference/src/surge-web/vector-engine-check resources/data
 ```
 
 ## Distribution
