@@ -4,7 +4,7 @@
 import {test, expect} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import {modulePath, root, loadModule, createPlugin, juceHash, PLUGIN_ID} from './helpers/wclap.js';
+import {modulePath, root, loadModule, createPlugin, juceHash, PLUGIN_ID, WEBVIEW_VERSION as VERSION} from './helpers/wclap.js';
 import {EVENT, PROCESS, WclapModule} from '../wclap/host/clap-host.mjs';
 import {memoryFiles, nodeFiles, Wasi} from '../wclap/host/wasi.mjs';
 
@@ -12,7 +12,6 @@ const ready = fs.existsSync(modulePath);
 const T = {Hello: 1, Param: 2, Gesture: 3, State: 4, Modulation: 5, Note: 6, EditorState: 7, Resize: 8, Scope: 9,
   Delta: 10, UserFiles: 11, UserFileOps: 12, Snapshot: 64, Telemetry: 65, ScopeAudio: 66, OutputState: 67, Scale: 68,
   NeedState: 69, UserFileList: 70, UserFilesDone: 71, Live: 72, TrackColour: 73};
-const VERSION = 3;
 const frame = (type, write = () => {}, extra = 0) => {
   const bytes = new Uint8Array(4 + extra);
   bytes[0] = type;

@@ -14,6 +14,7 @@ export const bundle = process.env.SURGE_WCLAP_BUNDLE || path.join(root, 'build-w
 export const modulePath = fs.existsSync(path.join(bundle, 'module.wasm'))
   ? path.join(bundle, 'module.wasm') : path.join(root, 'build-wclap/wclap/module.wasm');
 export const PLUGIN_ID = 'com.amilajack.vector';
+export const WEBVIEW_VERSION = 3;
 
 // juce::String::hashCode of a desktop parameter id: its CLAP id.
 export function juceHash(identifier) {

@@ -7,7 +7,7 @@
 import {test, expect} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import {bundle, loadModule, createPlugin, PLUGIN_ID} from './helpers/wclap.js';
+import {bundle, loadModule, createPlugin, PLUGIN_ID, WEBVIEW_VERSION} from './helpers/wclap.js';
 import {EVENT} from '../wclap/host/clap-host.mjs';
 import {memoryFiles} from '../wclap/host/wasi.mjs';
 
@@ -94,8 +94,8 @@ test('preset-load loads a patch from a location and tells the host; failures are
   });
   try {
     expect(plugin.guiCreate()).toBe(true);
-    const hello = new Uint8Array(8); hello[0] = 1; new DataView(hello.buffer).setUint32(4, 2, true);
-    plugin.webviewReceive(hello);
+    const hello = new Uint8Array(8); hello[0] = 1; new DataView(hello.buffer).setUint32(4, WEBVIEW_VERSION, true);
+    expect(plugin.webviewReceive(hello)).toBe(true);
     sent.length = 0;
     const where = '/factory/patches_factory/Basses/Bass 1.fxp';
     expect(plugin.loadPreset(where)).toBe(true);
