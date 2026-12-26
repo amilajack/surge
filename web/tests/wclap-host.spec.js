@@ -30,7 +30,7 @@ test.beforeAll(async ({browser}) => {
   fs.symlinkSync(bundle, path.join(directory, 'bundle'));
   server = spawn('python3', [path.join(root, 'web/scripts/serve.py'), '--directory', directory, '--port', String(port)], {stdio: 'ignore'});
   await expect.poll(() => fetch(origin + '/host/index.html').then(r => r.status).catch(() => 0), {timeout: 10000}).toBe(200);
-  page = await browser.newPage();
+  page = await browser.newPage({viewport: {width: 1680, height: 1120}});
   page.setDefaultTimeout(30000);
   // Every request the editor frame makes (blob: and data: URLs are not network).
   page.on('request', request => {
@@ -90,7 +90,7 @@ test('the host opens the editor page from get_resource in a sandboxed, isolated 
     const canvas = SurgeHost.mainCanvas;
     return [Math.round(canvas.getBoundingClientRect().width), Math.round(canvas.getBoundingClientRect().height)];
   });
-  expect(editorSize[0]).toBeGreaterThanOrEqual(913);
+  expect(editorSize[0] / editorSize[1]).toBeCloseTo(1440 / 924, 2);
   await expect.poll(async () => [Number(await iframe.getAttribute('width')), Number(await iframe.getAttribute('height'))])
     .toEqual(editorSize);
 });
@@ -144,15 +144,14 @@ test('dragging a knob in the editor changes the DSP and reaches the host as auto
   const frame = await editor();
   await call('stats');
   const before = (await call('param', {id: VOLUME})).value;
-  const controls = JSON.parse(await frame.evaluate(() => Module.ccall('surge_browser_skin_controls', 'string', [], [])));
-  const volume = controls.find(control => control.parameter === 'volume' && control.visible);
-  expect(volume, 'the Global Volume slider').toBeTruthy();
+  // Vector's main volume is in the top strip. The underlying skin's
+  // slider belongs to the extended editor and has different bounds.
   const box = await page.locator('#window iframe').boundingBox();
-  const [x, y, w, h] = volume.bounds;
-  const start = {x: box.x + 1 + x + w * 0.5, y: box.y + 1 + y + h / 2};
+  const start = {x: box.x + 1 + 1325 * (box.width - 2) / 1440,
+    y: box.y + 1 + 22 * (box.height - 2) / 924};
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.mouse.move(start.x - 60, start.y, {steps: 12});
+  await page.mouse.move(start.x, start.y + 60, {steps: 12});
   await page.mouse.up();
   await expect.poll(async () => (await call('param', {id: VOLUME})).value).toBeLessThan(before - 0.01);
   const dsp = (await call('param', {id: VOLUME})).value;
@@ -228,24 +227,24 @@ test('a quiet plug-in the host let sleep wakes when the editor opens, and the ou
 
 test('the host resizes the window and the editor zooms to fit; the host scale sizes the canvas', async () => {
   const frame = await editor();
-  // 1400 x 900 adjusts to the largest zoom that fits: 153 %.
-  expect(await page.evaluate(() => wclapHost.setSize(1400, 900))).toMatchObject({ok: true, width: 1396, height: 870});
-  const size = await page.evaluate(() => wclapHost.setSize(1369, 853));
-  expect(size, '150 %, which adjusts to itself').toMatchObject({ok: true, width: 1369, height: 853});
+  // 1400 x 900 adjusts to the largest zoom that fits: 97 %.
+  expect(await page.evaluate(() => wclapHost.setSize(1400, 900))).toMatchObject({ok: true, width: 1396, height: 896});
+  const size = await page.evaluate(() => wclapHost.setSize(2160, 1386));
+  expect(size, '150 %, which adjusts to itself').toMatchObject({ok: true, width: 2160, height: 1386});
   const canvasSize = () => frame.evaluate(() => {
     const canvas = SurgeHost.mainCanvas;
     return {css: [parseInt(canvas.style.width), parseInt(canvas.style.height)], pixels: [canvas.width, canvas.height]};
   });
-  await expect.poll(async () => (await canvasSize()).css).toEqual([1369, 853]);
+  await expect.poll(async () => (await canvasSize()).css).toEqual([2160, 1386]);
   await expect.poll(async () => /<instanceZoomFactor v="(\d+)"/.exec(Buffer.from(await call('saveState')).toString('latin1'))?.[1]).toBe('150');
   // The editor's answer was the host's own size: no request back.
   expect((await page.evaluate(() => wclapHost.events())).filter(event => event.name === 'resize').at(-1)).toBeUndefined();
   expect(await call('guiSetScale', {scale: 2})).toBe(true);
-  await expect.poll(async () => (await canvasSize()).pixels).toEqual([2738, 1706]);
+  await expect.poll(async () => (await canvasSize()).pixels).toEqual([4320, 2772]);
   expect(await call('guiSetScale', {scale: 1})).toBe(true);
-  await expect.poll(async () => (await canvasSize()).pixels).toEqual([1369, 853]);
-  await page.evaluate(() => wclapHost.setSize(913, 569));
-  await expect.poll(async () => (await canvasSize()).css).toEqual([913, 569]);
+  await expect.poll(async () => (await canvasSize()).pixels).toEqual([2160, 1386]);
+  await page.evaluate(() => wclapHost.setSize(1440, 924));
+  await expect.poll(async () => (await canvasSize()).css).toEqual([1440, 924]);
 });
 
 test('a structural edit in the editor reaches the DSP as the part it changed, not as a reload', async () => {
