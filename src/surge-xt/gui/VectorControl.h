@@ -111,8 +111,23 @@ class Control final : public juce::Component,
             }
             return Slider::keyPressed(key);
         }
+        bool assigning{};
+        void mouseDrag(const juce::MouseEvent &e) override
+        {
+            if (!assigning)
+                Slider::mouseDrag(e);
+        }
+        void mouseUp(const juce::MouseEvent &e) override
+        {
+            if (!assigning)
+                Slider::mouseUp(e);
+            assigning = false;
+        }
         void mouseDown(const juce::MouseEvent &e) override
         {
+            assigning = !e.mods.isPopupMenu() && owner.assign && owner.assign(owner.parameter);
+            if (assigning)
+                return;
             if (e.mods.isPopupMenu())
             {
                 owner.listener.controlModifierClicked(&owner, e.mods, false);
@@ -172,6 +187,7 @@ class Control final : public juce::Component,
     float value{};
 
   public:
+    std::function<bool(Parameter &)> assign;
     Control(Surge::GUI::IComponentTagValue::Listener &l, Parameter &p, juce::String label,
             std::function<void(Parameter &)> hover)
         : listener(l), parameter(p), caption(label.isEmpty() ? juce::String(p.get_name()) : label),

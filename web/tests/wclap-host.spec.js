@@ -129,6 +129,35 @@ test('notes play through the DSP and the editor shows meters, voices and keys', 
   await expect.poll(() => frame.evaluate(() => Module._surge_browser_active_voices()), {timeout: 15000}).toBe(0);
 });
 
+test('wheel assignment opens the matrix without moving the target', async () => {
+  const frame = await editor();
+  const iframe = page.locator('#window iframe');
+  const button = name => frame.getByRole('button', {name, exact: true});
+  const press = name => button(name).dispatchEvent('click');
+  await press('Timeline');
+  const box = await iframe.boundingBox();
+  const move = (x, y) => page.mouse.move(box.x + 1 + x * (box.width - 2) / 1440,
+    box.y + 1 + y * (box.height - 2) / 924);
+  const id = juceHash('a_filter1_cutoff');
+  const original = (await call('param', {id})).value;
+  for (const drag of [false, true]) {
+    await expect(button('Timeline')).toBeAttached();
+    await move(69, 913);
+    await page.mouse.down();
+    if (!drag) {
+      await page.mouse.up();
+      await expect(frame.getByRole('button', {name: /^Cancel /})).toBeAttached();
+    }
+    await move(1132, 316);
+    if (!drag) await page.mouse.down();
+    await page.mouse.up();
+    await expect(button('Routing list')).toBeAttached();
+    expect((await call('param', {id})).value).toBe(original);
+    await press('Osc');
+  }
+  await press('Timeline');
+});
+
 test('keyboard monitors output and maps both filter flags through host automation', async () => {
   const frame = await editor();
   const iframe = page.locator('#window iframe');

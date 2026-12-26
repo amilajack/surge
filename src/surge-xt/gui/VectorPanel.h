@@ -57,6 +57,7 @@ class Panel final : public juce::Component
                               juce::String(100.f * r.high, 1) + "%";
                 repaint(0, 902, 980, 22);
             }));
+        c.assign = [this](Parameter &target) { return assign(target); };
         c.setBounds(r.reduced(1));
         addAndMakeVisible(c);
     }
@@ -223,6 +224,7 @@ class Panel final : public juce::Component
         auto &patch = engine.storage.getPatch();
         int sc = editor.current_scene;
         auto &scene = patch.scene[sc];
+        int wheelCount = 0;
         std::array<int, 8> counts{};
         {
             // Don't compete with an audio-thread patch change or hold the lock while drawing.
@@ -237,6 +239,7 @@ class Panel final : public juce::Component
                     if (route.muted || id < 0 || id >= n_total_params)
                         continue;
                     auto ms = modsources(route.source_id);
+                    wheelCount += ms == ms_modwheel;
                     if (ms >= ms_ctrl1 && ms <= ms_ctrl8)
                         ++counts[ms - ms_ctrl1];
                     float depth = patch.param_ptr[id]->get_modulation_f01(route.depth);
@@ -247,12 +250,14 @@ class Panel final : public juce::Component
             add(scene.modulation_scene, patch.scene_start[sc]);
             add(scene.modulation_voice, patch.scene_start[sc]);
             // Macros are global, so include their destinations in the other scene.
-            for (auto *routes : {&patch.scene[1 - sc].modulation_scene,
-                                 &patch.scene[1 - sc].modulation_voice})
+            for (auto *routes :
+                 {&patch.scene[1 - sc].modulation_scene, &patch.scene[1 - sc].modulation_voice})
                 for (const auto &r : *routes)
                     if (!r.muted && r.source_id >= ms_ctrl1 && r.source_id <= ms_ctrl8)
                         ++counts[r.source_id - ms_ctrl1];
         }
+        if (!armed)
+            wheel->setButtonText("Assign wheel   " + juce::String(wheelCount));
         for (int i = 0; i < 8; ++i)
             if (macros[i]->destinations != counts[i])
             {
@@ -263,13 +268,15 @@ class Panel final : public juce::Component
         auto &morph = scene.osc[0].p[0];
         auto &release = scene.adsr[0].r;
         keys.keyFollow({f.cutoff.get_value_f01(), morph.get_value_f01(), release.get_value_f01()},
-                       {reach[f.cutoff.id].keytrack + 12.f * f.keytrack.val.f /
-                            (f.cutoff.val_max.f - f.cutoff.val_min.f),
+                       {reach[f.cutoff.id].keytrack +
+                            12.f * f.keytrack.val.f / (f.cutoff.val_max.f - f.cutoff.val_min.f),
                         reach[morph.id].keytrack, reach[release.id].keytrack},
                        scene.osc[0].type.val.i == ot_wavetable);
     }
     std::array<Surge::Widgets::OscillatorWaveformDisplay, 3> waves;
     std::array<Table, 3> tables;
+    bool timeline{};
+    std::map<std::uint32_t, double> starts;
     struct Curve
     {
         juce::Path path;
@@ -335,6 +342,7 @@ class Panel final : public juce::Component
             std::vector<float> values{float(sc), float(i ? lfo : envelope),
                                       float(engine.storage.samplerate),
                                       engine.storage.temposyncratio};
+            values.push_back(float(timeline));
             pdata local[n_scene_params]{};
             auto copy = [&](Parameter &p) {
                 local[p.param_id_in_scene] = p.val;
@@ -378,12 +386,19 @@ class Panel final : public juce::Component
                 adsr.init(&engine.storage, &eg, local, nullptr);
                 adsr.attack();
             }
+            if (timeline)
+            {
+                gate = 1.4f;
+                duration = 2.f;
+            }
             const int blocks = juce::jlimit(1, 12000, int(rate * duration));
             for (int j = 0; j <= blocks; ++j)
             {
                 float v;
                 if (i)
                 {
+                    if (timeline && j == int(rate * gate))
+                        source->release();
                     source->process_block();
                     v = source->get_output(0) * .5f + .5f;
                 }
@@ -398,6 +413,11 @@ class Panel final : public juce::Component
                     continue;
                 float x = (i ? 548.f : 189.f) + (i ? 545.f : 351.f) * j / blocks;
                 float y = (i ? 627.f : 664.f) - juce::jlimit(0.f, 1.f, v) * (i ? 124.f : 185.f);
+                if (timeline)
+                {
+                    x = 189.f + 903.f * j / blocks;
+                    y = (i ? 610.f : 552.f) - juce::jlimit(0.f, 1.f, v) * 52.f;
+                }
                 if (j == 0)
                     curve.path.startNewSubPath(x, y);
                 else
@@ -407,6 +427,35 @@ class Panel final : public juce::Component
         }
     }
     int matrixPage{}, sourcePage{};
+    static constexpr int rows = 26;
+    int armed{}, pinnedTarget{-1}, pinnedSource{};
+    juce::TextButton *wheel{};
+    void arm(int m)
+    {
+        armed = armed == m ? 0 : m;
+        status = armed ? "Click a control to select a modulation target" : "";
+        pending = true;
+    }
+    bool assign(Parameter &p)
+    {
+        if (!armed)
+            return false;
+        if (!engine.isValidModulation(p.id, modsources(armed)))
+        {
+            status = "Unavailable for this source. Select another target.";
+            repaint(0, 902, 980, 22);
+            return true;
+        }
+        // A zero-depth route has no engine entry. Keep its cell in view until edited.
+        pinnedTarget = p.id;
+        pinnedSource = armed;
+        sourcePage = (armed - ms_velocity) / rows;
+        armed = matrixPage = 0;
+        page = 3;
+        pending = true;
+        status = juce::String(p.get_full_name()) + " selected. Drag the highlighted depth.";
+        return true;
+    }
     std::array<int, n_modsources> outputs{};
     bool routedOnly{};
     std::array<juce::TextButton *, n_modsources> sourceButtons{};
@@ -435,7 +484,7 @@ class Panel final : public juce::Component
         button({1140, 46, 140, 26}, "Routing list",
                [this] { editor.showOverlay(SurgeGUIEditor::MODULATION_EDITOR); });
         constexpr int perPage = 10;
-        constexpr int rows = 26;
+
         int first = ms_velocity + rows * sourcePage;
         int end = std::min(first + rows, int(n_modsources));
         button({2, 78, 185, 32}, sourcePage ? "Earlier sources" : "More sources", [this] {
@@ -454,8 +503,12 @@ class Panel final : public juce::Component
         {
             auto maxOut = engine.getMaxModulationIndex(editor.current_scene, modsources(m));
             outputs[m] %= maxOut;
-            sourceButtons[m] =
-                button({2, 150 + (m - first) * 25, 185, 25}, "Source", [this, m, maxOut] {
+            sourceButtons[m] = button(
+                {2, 150 + (m - first) * 25, maxOut > 1 ? 158 : 185, 25}, "Source",
+                [this, m] { arm(m); }, armed == m);
+            sourceButtons[m]->addMouseListener(this, false);
+            if (maxOut > 1)
+                button({160, 150 + (m - first) * 25, 27, 25}, ">", [this, m, maxOut] {
                     outputs[m] = (outputs[m] + 1) % maxOut;
                     pending = true;
                 });
@@ -467,10 +520,14 @@ class Panel final : public juce::Component
         std::vector<Parameter *> targets;
         for (auto *p : patch.param_ptr)
             if (p->ctrltype != ct_none && (!p->scene || p->scene == editor.current_scene + 1) &&
-                (!routedOnly || engine.isModDestUsed(p->id)) &&
-                (engine.isValidModulation(p->id, ms_slfo1) ||
+                (!routedOnly || p->id == pinnedTarget || engine.isModDestUsed(p->id)) &&
+                (p->id == pinnedTarget || engine.isValidModulation(p->id, ms_slfo1) ||
                  engine.isValidModulation(p->id, ms_velocity)))
                 targets.push_back(p);
+        auto selected = std::find_if(targets.begin(), targets.end(),
+                                     [this](auto *p) { return p->id == pinnedTarget; });
+        if (selected != targets.end())
+            std::rotate(targets.begin(), selected, selected + 1);
         int last = std::max(0, (int(targets.size()) - 1) / perPage);
         matrixPage = std::min(matrixPage, last);
         button({1280, 46, 75, 26}, "Previous", [this] {
@@ -493,6 +550,8 @@ class Panel final : public juce::Component
                 if (!engine.isValidModulation(p->id, ms))
                     continue;
                 auto &cell = *cells.emplace_back(std::make_unique<juce::Slider>());
+                if (p->id == pinnedTarget && ms == pinnedSource)
+                    cell.setColour(juce::Slider::textBoxOutlineColourId, yellow);
                 cell.setSliderStyle(juce::Slider::LinearBar);
                 cell.setRange(-1, 1, .001);
                 cell.setColour(juce::Slider::trackColourId, mint.withAlpha(.5f));
@@ -609,7 +668,7 @@ class Panel final : public juce::Component
             horizontal = match(s.filterunit[filter].cutoff);
             vertical = match(s.filterunit[filter].resonance);
         }
-        else if (Rect{186, 472, 358, 200}.contains(pos))
+        else if (!timeline && Rect{186, 472, 358, 200}.contains(pos))
         {
             auto &e = s.adsr[envelope];
             auto a = std::exp2(e.a.val.f), d = std::exp2(e.d.val.f), r = std::exp2(e.r.val.f);
@@ -650,7 +709,25 @@ class Panel final : public juce::Component
         if (vertical)
             vertical->graphValue(initialY - scale * event.getDistanceFromDragStartY() / 150.f);
     }
-    void mouseUp(const juce::MouseEvent &) override { endGesture(); }
+    void mouseUp(const juce::MouseEvent &event) override
+    {
+        endGesture();
+        if (!event.mouseWasDraggedSinceMouseDown())
+            return;
+        int source = event.originalComponent == wheel ? int(ms_modwheel) : 0;
+        for (int m = ms_velocity; m < n_modsources; ++m)
+            if (event.originalComponent == sourceButtons[m])
+                source = m;
+        if (source)
+            for (auto &c : controls)
+                if (c->getBounds().contains(event.getEventRelativeTo(this).getPosition()))
+                {
+                    armed = source;
+                    assign(c->target());
+                    pending = true;
+                    return;
+                }
+    }
     void rebuild()
     {
         endGesture();
@@ -755,6 +832,21 @@ class Panel final : public juce::Component
                        [this, entry] { editor.showOverlay(entry.second); });
             break;
         }
+        wheel = button(
+            {2, 902, 153, 22},
+            armed ? juce::String("Cancel ") +
+                        ModulatorName::modulatorName(&engine.storage, modsources(armed), false, sc)
+                  : juce::String("Assign wheel"),
+            [this] { arm(armed ? armed : int(ms_modwheel)); }, armed != 0);
+        wheel->addMouseListener(this, false);
+        if (page == 0)
+            button(
+                {156, 902, 110, 22}, "Timeline",
+                [this] {
+                    timeline = !timeline;
+                    pending = true;
+                },
+                timeline);
         button({2, 804, 115, 28}, "Tuning",
                [this] { editor.showOverlay(SurgeGUIEditor::TUNING_EDITOR); });
         button({118, 804, 116, 28}, "Scope",
@@ -810,6 +902,8 @@ class Panel final : public juce::Component
     }
     void reset()
     {
+        armed = 0;
+        pinnedTarget = -1;
         sources.invalidate();
         for (auto &curve : curves)
             curve.parameters.clear();
@@ -863,6 +957,18 @@ class Panel final : public juce::Component
         const auto oldPeak = live.frame.peak[0], oldRms = live.frame.rms[0];
         if (engine.liveMonitor.snapshots.consume(live))
         {
+            const auto now = juce::Time::getMillisecondCounterHiRes();
+            for (auto it = starts.begin(); it != starts.end();)
+            {
+                if (now - it->second > 2000 &&
+                    std::none_of(live.voices, live.voices + live.frame.count,
+                                 [&](auto &v) { return v.id == it->first; }))
+                    it = starts.erase(it);
+                else
+                    ++it;
+            }
+            for (unsigned j = 0; j < live.frame.count; ++j)
+                starts.try_emplace(live.voices[j].id, now);
             auto priorNotes = keys.readout();
             keys.update(live);
             if (priorNotes != keys.readout())
@@ -901,8 +1007,23 @@ class Panel final : public juce::Component
             for (int i = 0; i < 2; ++i)
             {
                 Rect r = i ? Rect{546, 497, 551, 135} : Rect{186, 472, 358, 200};
+                if (timeline)
+                    r = {186, i ? 555 : 497, 911, 58};
                 g.setColour(black);
                 g.fillRect(r);
+                if (timeline)
+                {
+                    for (int ms : {0, 500, 1000, 1400, 2000})
+                    {
+                        int x = 189 + 903 * ms / 2000;
+                        g.setColour(ms == 1400 ? ink : rail);
+                        g.drawVerticalLine(x, r.getY(), r.getBottom());
+                        if (i)
+                            text(g, {juce::jlimit(189, 985, x - 55), 613, 110, 18},
+                                 ms == 1400 ? "Release 1.4 s" : juce::String(ms * .001, 1) + " s",
+                                 muted);
+                    }
+                }
                 g.setColour(i ? mint : yellow);
                 g.strokePath(curves[i + 2].path, juce::PathStrokeType(1.6f));
                 for (unsigned j = 0; j < live.frame.count; ++j)
@@ -915,6 +1036,18 @@ class Panel final : public juce::Component
                         i ? (lfo < 6 ? v.lfo[lfo] : live.frame.scenes[v.scene].lfo[lfo - 6])
                           : eg.phase;
                     float level = i ? .5f : eg.level;
+                    if (timeline)
+                    {
+                        auto start = starts.find(v.id);
+                        if (start == starts.end())
+                            continue;
+                        phase = float((juce::Time::getMillisecondCounterHiRes() - start->second) /
+                                      2000.);
+                        if (phase > 1)
+                            continue;
+                        g.setColour(ink.withAlpha(.45f));
+                        g.drawVerticalLine(189 + int(903 * phase), r.getY(), r.getBottom());
+                    }
                     g.setColour(i ? mint : yellow);
                     g.fillEllipse(r.getX() + phase * (r.getWidth() - 6),
                                   r.getY() + (1 - level) * (r.getHeight() - 6), 6, 6);
@@ -967,7 +1100,7 @@ class Panel final : public juce::Component
             }
         }
         text(g, {421, 802, 565, 30}, keys.readout(), yellow);
-        text(g, {4, 902, 972, 22}, status, muted, juce::Justification::centredLeft);
+        text(g, {270, 902, 706, 22}, status, muted, juce::Justification::centredLeft);
         text(g, {980, 902, 456, 22},
              "Voices  " + juce::String(int(live.frame.count)) + "      RMS  " +
                  juce::Decibels::toString(juce::Decibels::gainToDecibels(live.frame.rms[0])) +
