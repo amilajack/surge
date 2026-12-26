@@ -3,6 +3,7 @@
 #include "SurgeXTBinary.h"
 #include "VectorControl.h"
 #include "VectorKeys.h"
+#include "VectorEffects.h"
 #include "VectorTable.h"
 #include "sst/filters/FilterPlotter.h"
 
@@ -171,9 +172,10 @@ class Panel final : public juce::Component
         row({730, 615, 700, 88},
             {&s.send_level[0], &s.send_level[1], &s.send_level[2], &s.send_level[3]});
     }
+    EffectPlot plots[6];
+    static constexpr int order[]{0, 1, 8, 9, 2, 3, 10, 11, 4, 5, 12, 13, 6, 7, 14, 15};
     void fx(SurgePatch &patch)
     {
-        constexpr int order[]{0, 1, 8, 9, 2, 3, 10, 11, 4, 5, 12, 13, 6, 7, 14, 15};
         const char *groups[]{"SCENE A", "SCENE B", "SENDS", "GLOBAL"};
         section({0, 46, 232, 754}, "SIGNAL PATH");
         control({0, 77, 231, 34}, patch.fx_bypass, "Bypass");
@@ -201,7 +203,7 @@ class Panel final : public juce::Component
             else
                 control({233, y + 70, 230, 35}, slot.return_level, "Return");
             for (int k = 0; k < n_fx_params; ++k)
-                control({468 + 80 * k, y + 28, 80, 92}, slot.p[k]);
+                control({670 + 64 * k, y + 28, 64, 92}, slot.p[k]);
         }
     }
     std::array<std::unique_ptr<juce::Slider>, 8> macros;
@@ -720,6 +722,11 @@ class Panel final : public juce::Component
             for (int i = 0; i < 3; ++i)
                 tables[i].update(live, editor.current_scene, i);
         }
+        if (page == 2)
+            for (int i = 0; i < 6; ++i)
+                if (plots[i].update(engine.storage,
+                                    engine.storage.getPatch().fx[order[(rack + i) % 16]]))
+                    repaint(463, 83 + i * 125, 206, 68);
         if (engine.liveMonitor.snapshots.consume(live))
         {
             keys.update(live);
@@ -746,6 +753,9 @@ class Panel final : public juce::Component
             g.fillRect(r.reduced(1));
             text(g, r.reduced(7, 0), section.label, ink, juce::Justification::centredLeft);
         }
+        if (page == 2)
+            for (int i = 0; i < 6; ++i)
+                plots[i].paint(g, 46 + i * 125);
         if (page == 0)
         {
             for (int i = 0; i < 2; ++i)

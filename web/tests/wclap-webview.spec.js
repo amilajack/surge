@@ -568,3 +568,31 @@ test('the user folder is listed for the editor and written through the plug-in, 
     expect([reply[4], new DataView(reply.buffer).getUint32(8, true)]).toEqual([0, 0]);
   } finally { alone.destroy(); }
 });
+
+test('Vector additions automate and round-trip as patch parameters', () => {
+  const plugin = createPlugin(module);
+  try {
+    const controls = ['vector_transpose', 'vector_latch',
+      ...Array.from({length: 4}, (_, i) => 'vector_bypass_' + i),
+      ...Array.from({length: 16}, (_, i) => 'vector_mix_' + i)];
+    for (const scene of ['a_', 'b_']) {
+      for (const key of ['bias', 'scene_limit', 'fm_in_0', 'fm_in_1', 'osc_off_0', 'osc_off_1', 'osc_off_2',
+        'curve_0_0', 'curve_0_1', 'curve_0_2', 'curve_1_0', 'curve_1_1', 'curve_1_2'])
+        controls.push(scene + 'vector_' + key);
+    }
+    const before = plugin.saveState();
+    const ids = controls.map(name => juceHash(name));
+    const defaults = ids.map(id => plugin.paramValue(id));
+    const events = ids.map((id, i) => ({id, type: EVENT.PARAM_VALUE, time: 0, value: defaults[i] > 0.6 ? 0.25 : 0.75}));
+    plugin.process(256, {events});
+    const changed = ids.map(id => plugin.paramValue(id));
+    changed.forEach((value, i) => expect(value, controls[i]).not.toBeCloseTo(defaults[i], 4));
+    const edited = plugin.saveState();
+    expect(plugin.loadState(before)).toBe(true);
+    plugin.process(256);
+    ids.forEach((id, i) => expect(plugin.paramValue(id), controls[i]).toBeCloseTo(defaults[i], 4));
+    expect(plugin.loadState(edited)).toBe(true);
+    plugin.process(256);
+    ids.forEach((id, i) => expect(plugin.paramValue(id), controls[i]).toBeCloseTo(changed[i], 4));
+  } finally { plugin.destroy(); }
+});
