@@ -2,6 +2,8 @@
 #pragma once
 #include "SurgeXTBinary.h"
 #include "VectorControl.h"
+#include "VectorKeys.h"
+#include "VectorTable.h"
 #include "sst/filters/FilterPlotter.h"
 
 namespace VectorUI
@@ -10,7 +12,7 @@ class Panel final : public juce::Component
 {
     SurgeGUIEditor &editor;
     SurgeSynthesizer &engine;
-    juce::MidiKeyboardComponent keys;
+    Keys keys;
     LiveState live{};
     std::vector<std::unique_ptr<Control>> controls;
     std::vector<std::unique_ptr<juce::TextButton>> buttons;
@@ -204,6 +206,7 @@ class Panel final : public juce::Component
     }
     std::array<std::unique_ptr<juce::Slider>, 8> macros;
     std::array<Surge::Widgets::OscillatorWaveformDisplay, 3> waves;
+    std::array<Table, 3> tables;
     struct Curve
     {
         juce::Path path;
@@ -276,7 +279,8 @@ class Panel final : public juce::Component
                                 &lf.decay, &lf.sustain, &lf.release})
                     copy(*p);
             else
-                for (auto *p : {&eg.a, &eg.d, &eg.s, &eg.r, &eg.a_s, &eg.d_s, &eg.r_s, &eg.mode})
+                for (auto *p : {&eg.a, &eg.d, &eg.s, &eg.r, &eg.a_s, &eg.d_s, &eg.r_s, &eg.mode,
+                                &eg.slope[0], &eg.slope[1], &eg.slope[2]})
                     copy(*p);
             if (values == curve.parameters)
                 continue;
@@ -334,7 +338,28 @@ class Panel final : public juce::Component
             repaint(185, 470, 913, 206);
         }
     }
-    int matrixPage{};
+    int matrixPage{}, sourcePage{};
+    std::array<int, n_modsources> outputs{};
+    bool routedOnly{};
+    std::array<juce::TextButton *, n_modsources> sourceButtons{};
+    void refreshSources()
+    {
+        for (int m = ms_velocity; m < n_modsources; ++m)
+        {
+            if (!sourceButtons[m])
+                continue;
+            auto ms = modsources(m);
+            auto sc = editor.current_scene;
+            int count = 0;
+            for (const auto &route : engine.getModulationsFromSource(sc, ms))
+                count += route.second == outputs[m];
+            auto label = juce::String(ModulatorName::modulatorName(&engine.storage, ms, false, sc));
+            if (engine.getMaxModulationIndex(sc, ms) > 1)
+                label += " / " + juce::String(outputs[m] + 1);
+            label += count ? "   " + juce::String(count) : "   Unused";
+            sourceButtons[m]->setButtonText(label);
+        }
+    }
     std::vector<std::unique_ptr<juce::Slider>> cells;
     void matrix()
     {
@@ -342,11 +367,41 @@ class Panel final : public juce::Component
         button({1140, 46, 140, 26}, "Routing list",
                [this] { editor.showOverlay(SurgeGUIEditor::MODULATION_EDITOR); });
         constexpr int perPage = 10;
+        constexpr int rows = 26;
+        int first = ms_velocity + rows * sourcePage;
+        int end = std::min(first + rows, int(n_modsources));
+        button({2, 78, 185, 32}, sourcePage ? "Earlier sources" : "More sources", [this] {
+            sourcePage = 1 - sourcePage;
+            pending = true;
+        });
+        button(
+            {2, 111, 185, 32}, routedOnly ? "Show all targets" : "Show routed targets",
+            [this] {
+                routedOnly = !routedOnly;
+                matrixPage = 0;
+                pending = true;
+            },
+            routedOnly);
+        for (int m = first; m < end; ++m)
+        {
+            auto maxOut = engine.getMaxModulationIndex(editor.current_scene, modsources(m));
+            outputs[m] %= maxOut;
+            sourceButtons[m] =
+                button({2, 150 + (m - first) * 25, 185, 25}, "Source", [this, m, maxOut] {
+                    outputs[m] = (outputs[m] + 1) % maxOut;
+                    pending = true;
+                });
+            sourceButtons[m]->setTitle(ModulatorName::modulatorName(&engine.storage, modsources(m),
+                                                                    false, editor.current_scene));
+        }
+        refreshSources();
         auto &patch = engine.storage.getPatch();
         std::vector<Parameter *> targets;
         for (auto *p : patch.param_ptr)
             if (p->ctrltype != ct_none && (!p->scene || p->scene == editor.current_scene + 1) &&
-                engine.isValidModulation(p->id, ms_slfo1))
+                (!routedOnly || engine.isModDestUsed(p->id)) &&
+                (engine.isValidModulation(p->id, ms_slfo1) ||
+                 engine.isValidModulation(p->id, ms_velocity)))
                 targets.push_back(p);
         int last = std::max(0, (int(targets.size()) - 1) / perPage);
         matrixPage = std::min(matrixPage, last);
@@ -363,9 +418,10 @@ class Panel final : public juce::Component
             auto *p = targets[matrixPage * perPage + col];
             int x = 190 + 125 * col;
             control({x, 75, 124, 73}, *p);
-            for (int j = 0; j < 26; ++j)
+            for (int j = 0; j < end - first; ++j)
             {
-                auto ms = modsources(ms_velocity + j);
+                auto ms = modsources(first + j);
+                int output = outputs[first + j];
                 if (!engine.isValidModulation(p->id, ms))
                     continue;
                 auto &cell = *cells.emplace_back(std::make_unique<juce::Slider>());
@@ -378,30 +434,120 @@ class Panel final : public juce::Component
                 cell.setTitle(
                     juce::String(ModulatorName::modulatorName(&engine.storage, ms, false, sc)) +
                     " to " + p->get_full_name());
-                cell.setValue(engine.getModDepth01(p->id, ms, sc, 0), juce::dontSendNotification);
-                cell.onDragStart = [this, p, ms, sc] {
+                cell.setValue(engine.getModDepth01(p->id, ms, sc, output),
+                              juce::dontSendNotification);
+                auto remember = [this, p, ms, sc, output] {
                     editor.undoManager()->pushModulationChange(
-                        p->id, p, ms, sc, 0, engine.getModDepth01(p->id, ms, sc, 0),
-                        engine.isModulationMuted(p->id, ms, sc, 0));
+                        p->id, p, ms, sc, output, engine.getModDepth01(p->id, ms, sc, output),
+                        engine.isModulationMuted(p->id, ms, sc, output));
                 };
-                cell.onValueChange = [this, p, ms, sc, &cell] {
-                    engine.setModDepth01(p->id, ms, sc, 0, float(cell.getValue()));
-                    engine.storage.getPatch().isDirty = true;
+                cell.onDragStart = remember;
+                cell.onValueChange = [this, p, ms, sc, output, &cell, remember] {
+                    if (!cell.isMouseButtonDown())
+                        remember();
+                    engine.setModDepth01(p->id, ms, sc, output, float(cell.getValue()));
+                    refreshSources();
                 };
-                cell.setBounds(x, 150 + j * 25, 123, 23);
+                cell.setBounds(x, 150 + j * 25, 98, 23);
+                bool off = engine.isModulationMuted(p->id, ms, sc, output);
+                auto *mute = button(
+                    {x + 99, 149 + j * 25, 25, 25}, "M",
+                    [this, p, ms, sc, output, remember] {
+                        if (!engine.isActiveModulation(p->id, ms, sc, output))
+                            return;
+                        remember();
+                        engine.muteModulation(p->id, ms, sc, output,
+                                              !engine.isModulationMuted(p->id, ms, sc, output));
+                        engine.storage.getPatch().isDirty = true;
+                        pending = true;
+                    },
+                    off);
+                mute->setTitle("Mute " + cell.getTitle());
                 addAndMakeVisible(cell);
             }
         }
     }
+    Control *horizontal{}, *vertical{};
+    float initialX{}, initialY{};
+    void endGesture()
+    {
+        if (horizontal)
+            horizontal->endGraphEdit();
+        if (vertical)
+            vertical->endGraphEdit();
+        horizontal = vertical = nullptr;
+    }
+    void mouseDown(const juce::MouseEvent &event) override
+    {
+        if (page || !event.mods.isLeftButtonDown() || event.mods.isPopupMenu())
+            return;
+        auto pos = event.getEventRelativeTo(this).getPosition();
+        auto &s = engine.storage.getPatch().scene[editor.current_scene];
+        auto match = [&](Parameter &p) -> Control * {
+            for (auto &c : controls)
+                if (&c->target() == &p)
+                    return c.get();
+            return nullptr;
+        };
+        endGesture();
+        if (Rect{1099, 122, 340, 160}.contains(pos))
+        {
+            horizontal = match(s.filterunit[filter].cutoff);
+            vertical = match(s.filterunit[filter].resonance);
+        }
+        else if (Rect{186, 472, 358, 200}.contains(pos))
+        {
+            auto &e = s.adsr[envelope];
+            auto a = std::exp2(e.a.val.f), d = std::exp2(e.d.val.f), r = std::exp2(e.r.val.f);
+            auto t = (pos.x - 189) / 351.f * (a + d + .35f + r);
+            if (t < a + d * .5f)
+                horizontal = match(e.a);
+            else if (t < a + d + .175f)
+            {
+                horizontal = match(e.d);
+                vertical = match(e.s);
+            }
+            else
+                horizontal = match(e.r);
+        }
+        else
+            for (int i = 0; i < 3; ++i)
+                if (waves[i].getBounds().reduced(0, 22).contains(pos) &&
+                    s.osc[i].type.val.i == ot_wavetable)
+                    vertical = match(s.osc[i].p[0]);
+        if (horizontal)
+        {
+            initialX = horizontal->getValue();
+            horizontal->beginGraphEdit();
+        }
+        if (vertical)
+        {
+            initialY = vertical->getValue();
+            vertical->beginGraphEdit();
+        }
+    }
+    void mouseDrag(const juce::MouseEvent &event) override
+    {
+        const float scale = event.mods.isShiftDown() ? .1f : 1.f;
+        if (horizontal)
+            horizontal->graphValue(initialX + scale * event.getDistanceFromDragStartX() / 330.f);
+        if (vertical)
+            vertical->graphValue(initialY - scale * event.getDistanceFromDragStartY() / 150.f);
+    }
+    void mouseUp(const juce::MouseEvent &) override { endGesture(); }
     void rebuild()
     {
+        endGesture();
         pending = false;
+        sourceButtons.fill(nullptr);
         buttons.clear();
         controls.clear();
         cells.clear();
         sections.clear();
         for (auto &m : macros)
             m->setVisible(false);
+        for (auto &table : tables)
+            table.setVisible(false);
         for (auto &wave : waves)
             wave.setVisible(false);
         auto &p = engine.storage.getPatch();
@@ -447,6 +593,10 @@ class Panel final : public juce::Component
                 w.onOscillatorTypeChanged();
                 w.setTitle("Oscillator " + juce::String(i + 1) + " waveform");
                 w.setVisible(true);
+                auto &table = tables[i];
+                addChildComponent(table);
+                table.setBounds(w.getBounds());
+                table.attach(w);
             }
             break;
         case 1:
@@ -469,7 +619,13 @@ class Panel final : public juce::Component
                 {&s.oscillatorOff[0], &s.oscillatorOff[1], &s.oscillatorOff[2]});
             row({12, 565, 695, 80}, {&p.sectionBypass[0], &p.sectionBypass[1], &p.sectionBypass[2],
                                      &p.sectionBypass[3]});
+            row({12, 665, 695, 80}, {&p.inputTranspose, &p.chordLatch, &s.waveBias});
             section({720, 46, 720, 754}, "EDITORS");
+            for (int i = 0; i < 2; ++i)
+            {
+                auto &curve = s.adsr[i].slope;
+                row({734, 500 + i * 104, 680, 84}, {&curve[0], &curve[1], &curve[2]});
+            }
             int overlayY = 90;
             for (auto entry :
                  std::initializer_list<std::pair<const char *, SurgeGUIEditor::OverlayTags>>{
@@ -488,6 +644,7 @@ class Panel final : public juce::Component
         button({118, 804, 116, 28}, "Scope",
                [this] { editor.showOverlay(SurgeGUIEditor::OSCILLOSCOPE); });
         control({240, 804, 180, 28}, p.splitpoint, "Split");
+        button({988, 804, 110, 28}, "Keys", [this] { keys.menu(); });
         control({1100, 804, 165, 28}, s.keytrack_root, "Keytrack");
         control({1266, 804, 172, 28}, s.portamento, "Portamento");
         repaint();
@@ -495,8 +652,7 @@ class Panel final : public juce::Component
 
   public:
     Panel(SurgeGUIEditor &e, SurgeSynthesizer &s)
-        : editor(e), engine(s), keys(e.juceEditor->processor.midiKeyboardState,
-                                     juce::MidiKeyboardComponent::horizontalKeyboard)
+        : editor(e), engine(s), keys(e.juceEditor->processor.midiKeyboardState, s.storage)
     {
         setOpaque(true);
         setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
@@ -518,15 +674,23 @@ class Panel final : public juce::Component
             addChildComponent(m);
         }
         for (auto &wave : waves)
+        {
             addChildComponent(wave);
+            wave.addMouseListener(this, true);
+        }
         keys.setColour(juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour(0xff414145));
         keys.setColour(juce::MidiKeyboardComponent::blackNoteColourId, black);
         keys.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, yellow);
         keys.setColour(juce::MidiKeyboardComponent::textLabelColourId, ink);
-        keys.setAvailableRange(24, 96);
-        keys.setKeyWidth(1440.f / 43);
+
         keys.setBounds(0, 833, 1440, 68);
         addAndMakeVisible(keys);
+    }
+    ~Panel() override
+    {
+        for (auto &wave : waves)
+            wave.removeMouseListener(this);
+        endGesture();
     }
     void reset()
     {
@@ -538,6 +702,7 @@ class Panel final : public juce::Component
     {
         if (!isVisible())
             return;
+        keys.setTrackColour(editor.juceEditor->processor.vectorTrackColour);
         if (pending || !patchButton)
             rebuild();
 
@@ -550,9 +715,14 @@ class Panel final : public juce::Component
                 macros[i]->setValue(engine.getMacroParameterTarget01(i),
                                     juce::dontSendNotification);
         if (page == 0)
+        {
             updateCurves();
+            for (int i = 0; i < 3; ++i)
+                tables[i].update(live, editor.current_scene, i);
+        }
         if (engine.liveMonitor.snapshots.consume(live))
         {
+            keys.update(live);
             repaint(420, 801, 680, 31);
             repaint(980, 902, 460, 22);
             if (page == 0)
@@ -576,11 +746,6 @@ class Panel final : public juce::Component
             g.fillRect(r.reduced(1));
             text(g, r.reduced(7, 0), section.label, ink, juce::Justification::centredLeft);
         }
-        if (page == 3)
-            for (int j = 0; j < 26; ++j)
-                text(g, {4, 150 + j * 25, 180, 23},
-                     ModulatorName::modulatorName(&engine.storage, modsources(ms_velocity + j),
-                                                  false, editor.current_scene));
         if (page == 0)
         {
             for (int i = 0; i < 2; ++i)
@@ -628,12 +793,7 @@ class Panel final : public juce::Component
                 }
             }
         }
-        juce::String held;
-        for (unsigned j = 0; j < live.frame.count; ++j)
-            if (live.voices[j].gate)
-                held +=
-                    juce::MidiMessage::getMidiNoteName(live.voices[j].key, true, true, 4) + "  ";
-        text(g, {421, 802, 675, 30}, held, yellow);
+        text(g, {421, 802, 565, 30}, keys.readout(), yellow);
         text(g, {4, 902, 972, 22}, status, muted, juce::Justification::centredLeft);
         text(g, {980, 902, 456, 22},
              "Voices  " + juce::String(int(live.frame.count)) + "      RMS  " +

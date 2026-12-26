@@ -102,6 +102,13 @@ class Bridge final : public juce::AudioProcessorParameter::Listener,
             }
             break;
         }
+        case Protocol::TrackColour:
+        {
+            uint32_t argb;
+            if (frame.get(argb) && !frame.remaining())
+                processor.vectorTrackColour = juce::Colour(argb);
+            break;
+        }
         case Protocol::Live:
         {
             VectorUI::LiveState live{};

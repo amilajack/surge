@@ -11,7 +11,7 @@ import {memoryFiles, nodeFiles, Wasi} from '../wclap/host/wasi.mjs';
 const ready = fs.existsSync(modulePath);
 const T = {Hello: 1, Param: 2, Gesture: 3, State: 4, Modulation: 5, Note: 6, EditorState: 7, Resize: 8, Scope: 9,
   Delta: 10, UserFiles: 11, UserFileOps: 12, Snapshot: 64, Telemetry: 65, ScopeAudio: 66, OutputState: 67, Scale: 68,
-  NeedState: 69, UserFileList: 70, UserFilesDone: 71, Live: 72};
+  NeedState: 69, UserFileList: 70, UserFilesDone: 71, Live: 72, TrackColour: 73};
 const VERSION = 3;
 const frame = (type, write = () => {}, extra = 0) => {
   const bytes = new Uint8Array(4 + extra);
@@ -36,6 +36,7 @@ function withPage(target = module) {
   const plugin = createPlugin(target, 48000, 4096, {
     requestProcess: () => host.processRequests++,
     resizeHintsChanged: () => host.hintChanges++,
+    trackColour: () => host.colour,
     voiceInfoChanged: () => host.voiceChanges++,
     presetLoaded: info => host.presets.push(info),
     presetError: info => host.presetErrors.push(info),
@@ -75,6 +76,12 @@ test('the factory, descriptor and extensions match the desktop CLAP', () => {
     expect(new Set(infos.map(info => info.id)).size).toBe(count);
     expect(infos.slice(0, 8).map(info => info.id)).toEqual(Array.from({length: 8}, (_, m) => juceHash('macro_' + m)));
     expect(infos.slice(0, 8).every(info => info.module === 'Macros')).toBe(true);
+    for (const name of ['vector_transpose', 'vector_latch', 'a_vector_bias', 'b_vector_bias',
+      'a_vector_curve_0_0', 'b_vector_curve_1_2', 'a_vector_scene_limit', 'b_vector_osc_off_2']) {
+      const info = infos.find(param => param.id === juceHash(name));
+      expect(info, name).toBeDefined();
+      expect(info.flags & 32, name).toBe(32);
+    }
     const volume = infos.find(info => info.id === juceHash('volume'));
     expect(volume).toMatchObject({name: 'Global Volume', module: 'Global & FX', min: 0, max: 1});
     expect(volume.flags & 32, 'automatable').toBe(32);
@@ -84,6 +91,15 @@ test('the factory, descriptor and extensions match the desktop CLAP', () => {
     expect(plugin.paramText(juceHash('volume'), plugin.paramFromText(juceHash('volume'), '-6 dB'))).toBe('-6.00 dB');
     expect(plugin.paramText(juceHash('macro_0'), 0.5)).toBe('50.00 %');
     expect(plugin.paramFromText(juceHash('macro_0'), '25 %')).toBeCloseTo(0.25, 6);
+  } finally { plugin.destroy(); }
+});
+
+test('the editor receives the track accent from the CLAP host', () => {
+  const {plugin, host} = withPage();
+  try {
+    host.colour = 0xff2580cc;
+    expect(plugin.webviewReceive(hello())).toBe(true);
+    expect(new DataView(take(host, T.TrackColour).buffer).getUint32(4, true)).toBe(host.colour);
   } finally { plugin.destroy(); }
 });
 

@@ -463,6 +463,7 @@ class SurgeSynthProcessor : public juce::AudioProcessor,
     juce::AudioProcessorParameter *getBypassParameter() const override;
 
     std::string paramClumpName(int clumpid);
+    juce::Colour vectorTrackColour;
     juce::MidiKeyboardState midiKeyboardState;
     void reset() override;
 

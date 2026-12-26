@@ -85,6 +85,7 @@ enum Type : uint8_t
     NeedState = 69,
     UserFileList = 70,
     UserFilesDone = 71,
+    TrackColour = 73, // ARGB, zero when unavailable
     Live = 72, // VectorUI::Frame followed by count Voice records
 };
 

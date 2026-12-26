@@ -141,6 +141,21 @@ class Control final : public juce::Component,
         addAndMakeVisible(dial);
         refresh();
     }
+    Parameter &target() const { return parameter; }
+    void beginGraphEdit()
+    {
+        editing = true;
+        listener.controlBeginEdit(this);
+    }
+    void graphValue(float normalized)
+    {
+        dial.setValue(juce::jlimit(0.f, 1.f, normalized), juce::sendNotificationSync);
+    }
+    void endGraphEdit()
+    {
+        listener.controlEndEdit(this);
+        editing = false;
+    }
     void resized() override { dial.setBounds(getLocalBounds()); }
     uint32_t getTag() const override { return start_paramtags + parameter.id; }
     float getValue() const override { return value; }

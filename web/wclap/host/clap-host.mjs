@@ -174,6 +174,14 @@ export class WclapModule {
         if (p?.callbacks.log) p.callbacks.log(severity, text); else console.warn(`[wclap ${severity}] ${text}`);
       }],
       changed: [[I32], [], () => {}],
+      trackInfoGet: [[I32, I32], [I32], (host, pointer) => {
+        const colour = call(host, 'trackColour');
+        if (!colour) return 0;
+        const v = this.view();
+        v.setBigUint64(pointer, 2n, true);
+        v.setUint32(pointer + 264, colour, false);
+        return 1;
+      }],
       voiceInfoChanged: [[I32], [], host => call(host, 'voiceInfoChanged')],
       remoteControlsChanged: [[I32], [], host => call(host, 'remoteControlsChanged')],
       remoteControlsSuggest: [[I32, I32], [], (host, page) => call(host, 'remoteControlsSuggest', page >>> 0)],
@@ -216,6 +224,7 @@ export class WclapModule {
       ['clap.log', struct([index.log])],
       ['clap.latency', struct([index.changed])],
       ['clap.tail', struct([index.changed])],
+      ['clap.track-info/1', struct([index.trackInfoGet])],
       ['clap.voice-info', struct([index.voiceInfoChanged])],
       ['clap.remote-controls/2', struct([index.remoteControlsChanged, index.remoteControlsSuggest])],
       ['clap.preset-load/2', struct([index.presetLoadError, index.presetLoaded])],

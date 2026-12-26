@@ -881,6 +881,27 @@ class SurgeWclap final : public Surge::Web::EngineCore::Listener
             host->request_process(host);
     }
 
+    void sendTrackColour()
+    {
+        if (!pageOpen)
+            return;
+        auto *track = static_cast<const clap_host_track_info_t *>(
+            host->get_extension(host, CLAP_EXT_TRACK_INFO));
+        if (!track)
+            track = static_cast<const clap_host_track_info_t *>(
+                host->get_extension(host, CLAP_EXT_TRACK_INFO_COMPAT));
+        if (!track || !track->get)
+            return;
+        clap_track_info_t info{};
+        uint32_t colour = 0;
+        if (track->get(host, &info) && (info.flags & CLAP_TRACK_INFO_HAS_TRACK_COLOR))
+            colour = 0xff000000u | (uint32_t(info.color.red) << 16) |
+                     (uint32_t(info.color.green) << 8) | info.color.blue;
+        Protocol::Writer packet(Protocol::TrackColour, sizeof(colour));
+        packet.put(colour);
+        send(packet.bytes);
+    }
+
     void sendSnapshot()
     {
         const auto state = engine->saveState();
@@ -890,7 +911,8 @@ class SurgeWclap final : public Surge::Web::EngineCore::Listener
         pageValues.resize(params->entries.size());
         for (size_t i = 0; i < params->entries.size(); ++i)
             pageValues[i] = float(ParamAccess::value(synth(), params->entries[i]));
-        send(frame.bytes);
+        if (send(frame.bytes))
+            sendTrackColour();
     }
 
     // Rendered frames between telemetry frames.
@@ -1701,6 +1723,12 @@ const void *SurgeWclap::extension(const char *id)
 {
     if (!id)
         return nullptr;
+    if (!std::strcmp(id, CLAP_EXT_TRACK_INFO) || !std::strcmp(id, CLAP_EXT_TRACK_INFO_COMPAT))
+    {
+        static const clap_plugin_track_info_t track{
+            [](const clap_plugin_t *p) { self(p)->sendTrackColour(); }};
+        return &track;
+    }
     if (!std::strcmp(id, CLAP_EXT_PARAMS))
         return &Extensions::params;
     if (!std::strcmp(id, CLAP_EXT_STATE))
