@@ -9,24 +9,98 @@ globalThis.VectorMotion = (() => {
   layer.setAttribute('aria-hidden', 'true');
   const ctx = layer.getContext('2d');
   const clamp = x => Math.max(0, Math.min(1, x));
-  let view, voice, pending = 0, timeout, audible = false, audio, lastId, cycle = 0;
-  let started = 0, lastPhase = 0;
+  // One packet of visual latency lets a 120/144/240 Hz display draw real
+  // intermediate values without changing audio processing or the wire rate.
+  const interval = 1000 / 60;
+  // Follow slower delivery under load. Limit buffering and avoid jumping
+  // backwards when the host sends several snapshots at once.
+  let delay = interval;
+  const sample = () => ({time: 0, phase: 0, stage: 0, envelopePhase: 0, cutoff: [0, 0], morph: [0, 0, 0]});
+  const history = Array.from({length: 4}, sample), voice = sample();
+  let cursor = 0, size = 0, started = 0, lastId, cycle = 0;
+  let view, pending = null, audible = false, lastPacket = -Infinity;
+  // A short stereo ring keeps the scope window continuous across packets.
+  const pcm = new Float32Array(16384);
+  let written = 0, audioTime = 0, rate = 48000, silentSamples = 0;
   const clear = () => ctx.clearRect(0, 0, 1440, 924);
   function request() {
-    if (!pending && !document.hidden) pending = requestAnimationFrame(draw);
+    if (pending === null && !document.hidden) pending = requestAnimationFrame(draw);
+  }
+  function stop() {
+    if (pending !== null) cancelAnimationFrame(pending);
+    pending = null;
+    size = written = silentSamples = 0;
+    audible = false;
+    lastId = undefined;
+    clear();
   }
   function configure(next) {
-    if (view?.scene !== next.scene || view?.lfo !== next.lfo || !next.visible)
-      lastId = voice = undefined;
-    if (view?.page !== next.page || !next.visible) audio = undefined;
+    if (!next.visible || view?.page !== next.page || view?.scene !== next.scene ||
+        view?.lfo !== next.lfo || view?.envelope !== next.envelope) stop();
     view = next;
+    if (!view.visible) return;
+    if (view.page === 0) {
+      // Cache the expensive filter response geometry. Only its translation
+      // changes with each voice sample.
+      for (const curve of view.curves.slice(0, 2)) {
+        const p = curve.points;
+        if (!p.length) continue;
+        const line = new Path2D();
+        line.moveTo(600, p[1]);
+        for (let j = 0; j < p.length; j += 2) line.lineTo(p[j], p[j + 1]);
+        line.lineTo(1938, p[p.length - 1]);
+        curve.line = line;
+        curve.area = new Path2D(line);
+        curve.area.lineTo(1938, 282);
+        curve.area.lineTo(600, 282);
+      }
+    }
     clear();
-    if (view.visible) request();
+    request();
+  }
+  function interpolate(now) {
+    const target = now - delay;
+    let b = history[cursor], a = b;
+    for (let i = 1; i < size && a.time > target; i++) {
+      b = a;
+      a = history[(cursor - i + history.length) % history.length];
+    }
+    const w = a.time < b.time ? clamp((target - a.time) / (b.time - a.time)) : 1;
+    // Phase is unwrapped on input, including the third-to-first cycle seam.
+    voice.phase = (a.phase + (b.phase - a.phase) * w) % 3;
+    voice.stage = b.stage;
+    voice.envelopePhase = a.stage === b.stage ?
+      a.envelopePhase + (b.envelopePhase - a.envelopePhase) * w : b.envelopePhase;
+    for (let i = 0; i < 2; i++) voice.cutoff[i] = a.cutoff[i] + (b.cutoff[i] - a.cutoff[i]) * w;
+    for (let i = 0; i < 3; i++) voice.morph[i] = a.morph[i] + (b.morph[i] - a.morph[i]) * w;
   }
   function receive(type, buffer) {
+    if (type === 67 && buffer.byteLength >= 20) {
+      const hz = new DataView(buffer).getFloat64(4, true);
+      if (hz > 0 && Number.isFinite(hz) && rate !== hz) { rate = hz; written = 0; }
+      return;
+    }
     if (!view?.visible || document.hidden || view.page > 2) return;
-    if (type === 66 && view.page === 1 && buffer.byteLength >= 20 && (buffer.byteLength - 4) % 8 === 0) {
-      audio = new Float32Array(buffer, 4).slice(-4096);
+    if (view.page === 1) {
+      if (type !== 66 || buffer.byteLength < 12 || (buffer.byteLength - 4) % 8) return;
+      const block = new Float32Array(buffer, 4);
+      // Hosts may continue streaming silence. Drain the last visible window,
+      // then let the compositor sleep until the next non-silent sample.
+      let end = block.length;
+      while (end && Math.abs(block[end - 1]) < 1e-7) end--;
+      silentSamples = end ? block.length - end : silentSamples + block.length;
+      if (!end && (!written || silentSamples >= 4096)) {
+        if (written) stop();
+        return;
+      }
+      const now = performance.now();
+      if (now - audioTime > 100) written = 0;
+      const length = Math.min(block.length, pcm.length);
+      const offset = written % pcm.length, split = Math.min(length, pcm.length - offset);
+      pcm.set(block.subarray(block.length - length, block.length - length + split), offset);
+      if (split < length) pcm.set(block.subarray(block.length - length + split));
+      written += length;
+      lastPacket = audioTime = now;
       request();
       return;
     }
@@ -37,7 +111,18 @@ globalThis.VectorMotion = (() => {
     const count = data.getUint32(4, true);
     if (count > 64 || buffer.byteLength !== base + count * stride) return;
     const f = n => data.getFloat32(n, true);
-    audible = Math.max(f(20), f(24)) > 0.0001;
+    const now = performance.now();
+    if (view.page === 2) {
+      const playing = Math.max(f(20), f(24)) > 0.0001;
+      if (!playing || !view.fx.length) {
+        if (audible) stop();
+        return;
+      }
+      audible = true;
+      lastPacket = now;
+      request();
+      return;
+    }
     let best = -1;
     for (let i = 0; i < count; i++) {
       const p = base + i * stride;
@@ -47,29 +132,35 @@ globalThis.VectorMotion = (() => {
           (data.getUint8(p + 3) === data.getUint8(best + 3) &&
            data.getUint32(p + 4, true) > data.getUint32(best + 4, true))) best = p;
     }
-    if (best < 0 && !voice && !audible && !audio) {
-      if (view.page === 2) clear();
+    if (best < 0) {
+      if (size) stop();
       return;
     }
-    if (best < 0) {
-      voice = lastId = undefined;
-    } else {
-      const id = data.getUint32(best + 4, true);
-      const eg = best + (view.envelope ? 40 : 28);
-      const phase = clamp(f(view.lfo < 6 ? best + 52 + view.lfo * 4 : 28 + 48 * view.scene + (view.lfo - 6) * 4));
-      if (lastId !== id) {
-        lastId = id;
-        started = performance.now();
-        cycle = 0;
-      } else if (lastPhase - phase > .5) cycle = (cycle + 1) % 3;
-      lastPhase = phase;
-      voice = {phase, stage: data.getInt32(eg, true), envelopePhase: clamp(f(eg + 8)),
-        cutoff: [f(best + 76), f(best + 80)], morph: [f(best + 84), f(best + 88), f(best + 92)]};
+    const id = data.getUint32(best + 4, true);
+    const eg = best + (view.envelope ? 40 : 28);
+    const phase = clamp(f(view.lfo < 6 ? best + 52 + view.lfo * 4 : 28 + 48 * view.scene + (view.lfo - 6) * 4));
+    if (lastId !== id) {
+      lastId = id;
+      started = now;
+      delay = interval;
+      cycle = size = 0;
+    } else if (now - lastPacket > 100) {
+      size = 0;
+    } else if (history[cursor].phase - cycle - phase > .5) cycle++;
+    if (size) {
+      const gap = Math.min(40, now - lastPacket);
+      delay = Math.max(interval, delay + (gap - delay) * .12);
     }
+    cursor = (cursor + 1) % history.length;
+    size = Math.min(size + 1, history.length);
+    const next = history[cursor];
+    next.time = lastPacket = now;
+    next.phase = cycle + phase;
+    next.stage = data.getInt32(eg, true);
+    next.envelopePhase = clamp(f(eg + 8));
+    for (let i = 0; i < 2; i++) next.cutoff[i] = f(best + 76 + 4 * i);
+    for (let i = 0; i < 3; i++) next.morph[i] = f(best + 84 + 4 * i);
     request();
-    // A sleeping instrument or closing host may send no further frames.
-    clearTimeout(timeout);
-    timeout = setTimeout(() => { voice = lastId = audio = undefined; audible = false; clear(); }, 400);
   }
   function dot(x, y, colour, radius = 4) {
     ctx.fillStyle = colour;
@@ -150,19 +241,17 @@ globalThis.VectorMotion = (() => {
     const shift = (voice.cutoff[i] - curve.cutoff) * 338 * Math.log10(2) / 36;
     const x = 1100 + 338 * clamp((Math.log10(22) + voice.cutoff[i] * Math.log10(2) / 12) / 3);
     clip(1100, 123, 338, 159);
-    ctx.beginPath();
-    ctx.moveTo(1100, p[1]);
-    for (let j = 0; j < p.length; j += 2) ctx.lineTo(p[j] + shift, p[j + 1]);
-    ctx.lineTo(1438, p[p.length - 1]);
-    ctx.strokeStyle = colour; ctx.lineWidth = 2.5; ctx.stroke();
-    ctx.lineTo(1438, 282); ctx.lineTo(1100, 282);
-    ctx.fillStyle = colour + '29'; ctx.fill();
+    ctx.save();
+    ctx.translate(shift, 0);
+    ctx.strokeStyle = colour; ctx.lineWidth = 2.5; ctx.stroke(curve.line);
+    ctx.fillStyle = colour + '29'; ctx.fill(curve.area);
+    ctx.restore();
     head(x, at(p, x - shift), 124, 157, colour);
     ctx.restore();
     if (view.filter === i) dial(1132, 342, (voice.cutoff[i] + 60) / 130);
   }
   function modulation(now) {
-    const age = (now - started) / 1000;
+    const age = Math.max(0, now - started - delay) / 1000;
     for (let i = 0; i < 2; i++) {
       const p = view.curves[i + 2]?.points;
       if (!p?.length) continue;
@@ -172,7 +261,7 @@ globalThis.VectorMotion = (() => {
         if (age > 2) return;
         x = start + (end - start) * age / 2;
       } else if (i) {
-        x = start + (end - start) * (cycle + voice.phase) / 3;
+        x = start + (end - start) * voice.phase / 3;
       } else {
         // Match the gate and release segments used by Panel::updateCurves.
         // During decay Surge's phase is a level, not elapsed time.
@@ -187,8 +276,11 @@ globalThis.VectorMotion = (() => {
       ctx.restore();
     }
   }
-  function mix() {
-    if (!audio) return;
+  function mix(now) {
+    // Scroll through captured stereo frames, never blend unrelated waveforms.
+    const lag = Math.round(Math.max(0, audioTime + interval - now) * rate / 1000);
+    const end = Math.max(Math.min(written / 2, 2048), written / 2 - lag);
+    const count = Math.min(end, 2048);
     clip(736, 705, 680, 86);
     ctx.fillStyle = '#101011';
     ctx.fillRect(736, 705, 680, 86);
@@ -196,14 +288,16 @@ globalThis.VectorMotion = (() => {
     ctx.fillText('Stereo output', 743, 721);
     for (let ch = 0; ch < 2; ch++) {
       ctx.beginPath();
-      for (let i = 0; i < audio.length; i += 2)
-        ctx.lineTo(736 + 680 * i / audio.length, 757 - 32 * Math.tanh(6 * audio[i + ch]));
+      for (let i = 0; i < count; i++) {
+        const index = (2 * (end - count + i) + ch) % pcm.length;
+        ctx.lineTo(736 + 680 * i / count, 757 - 32 * Math.tanh(6 * pcm[index]));
+      }
       ctx.lineWidth = 1.4; ctx.strokeStyle = ch ? mint : gold; ctx.stroke();
     }
     ctx.restore();
   }
   function draw(now) {
-    pending = 0;
+    pending = null;
     const canvas = globalThis.SurgeHost?.mainCanvas;
     if (!canvas || !view?.visible || document.hidden) return;
     if (!layer.isConnected) canvas.after(layer);
@@ -213,15 +307,26 @@ globalThis.VectorMotion = (() => {
       layer.width = canvas.width; layer.height = canvas.height;
       ctx.setTransform(layer.width / 1440, 0, 0, layer.height / 924, 0, 0);
     }
-    clear();
-    if (view.page === 0 && voice) {
-      view.tables.forEach(table);
-      view.curves.slice(0, 2).forEach(filter);
+    if (!size && !written && !audible) return;
+    // The host can suspend the DSP without sending a final silent packet.
+    if (now - lastPacket > 400) return stop();
+    if (view.page === 0 && size) {
+      interpolate(now);
+      view.tables.forEach((t, i) => {
+        ctx.clearRect(94 + i * 303, 115, 302, 153);
+        ctx.clearRect(108 + i * 303, 319, 46, 46);
+        table(t, i);
+      });
+      ctx.clearRect(1099, 122, 340, 161);
+      ctx.clearRect(1109, 319, 46, 46);
+      for (let i = 0; i < 2; i++) filter(view.curves[i], i);
+      ctx.clearRect(186, 517, 912, 153);
       modulation(now);
-    } else if (view.page === 1) mix();
+    } else if (view.page === 1 && written) mix(now);
     else if (view.page === 2 && audible) {
       view.fx.forEach(({lines, seconds}, slot) => {
         const y = 54 + slot * 120;
+        ctx.clearRect(408, y - 1, 220, 105);
         clip(409, y, 218, 103);
         ctx.translate(409, y); ctx.scale(1.06, 1.52);
         const x = 5 + 196 * ((now / 1000 % seconds) / seconds);
@@ -230,9 +335,9 @@ globalThis.VectorMotion = (() => {
         ctx.restore();
       });
     }
+    request();
   }
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { clear(); voice = audio = lastId = undefined; }
-  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+  window.addEventListener('pagehide', stop);
   return {configure, receive};
 })();
