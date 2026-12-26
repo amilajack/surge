@@ -133,8 +133,16 @@ test('keyboard monitors output and maps both filter flags through host automatio
   const frame = await editor();
   const iframe = page.locator('#window iframe');
   const mode = async name => {
-    await frame.getByRole('button', {name: 'Keys', exact: true}).dispatchEvent('click');
-    await frame.getByRole('menuitem', {name, exact: true}).dispatchEvent('click');
+    const option = frame.getByRole('menuitem', {name, exact: true});
+    await expect(async () => {
+      if (!await frame.getByRole('menu').count()) {
+        const bounds = await iframe.boundingBox();
+        await page.mouse.click(bounds.x + 1 + 1043 * (bounds.width - 2) / 1440,
+          bounds.y + 1 + 818 * (bounds.height - 2) / 924);
+      }
+      await expect(option).toBeAttached({timeout: 1500});
+    }).toPass({timeout: 20000});
+    await option.dispatchEvent('click');
     await expect(frame.getByRole('menu')).toHaveCount(0);
   };
   const frames = () => frame.evaluate(() => Module._surge_wclap_ui_scope_frames());
@@ -158,10 +166,11 @@ test('keyboard monitors output and maps both filter flags through host automatio
     const y = i === 1 ? 849 : 884;
     await move(250, y);
     await page.mouse.down();
-    await move(i === 1 ? 700 : 950, y);
+    await move(i === 1 ? 700 : 1100, y);
     await page.mouse.up();
-    await expect.poll(async () => (await call('param', {id})).value, {timeout: 10000})
-      .not.toBeCloseTo(original, 3);
+    const result = expect.poll(async () => (await call('param', {id})).value, {timeout: 10000});
+    if (i === 1) await result.toBeLessThan(original - 0.05);
+    else await result.toBeGreaterThan(original + 0.02);
     await call('automate', {id, value: original});
   }
   await mode('Keys');

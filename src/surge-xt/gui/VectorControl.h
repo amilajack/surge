@@ -36,14 +36,37 @@ class Button final : public juce::TextButton
         }
     }
 };
+struct Reach
+{
+    int count{};
+    float low{}, high{}, keytrack{};
+    bool operator==(const Reach &) const = default;
+    void add(float depth, bool bipolar, bool key)
+    {
+        ++count;
+        low += bipolar ? -std::abs(depth) : std::min(0.f, depth);
+        high += bipolar ? std::abs(depth) : std::max(0.f, depth);
+        if (key)
+            keytrack += depth;
+    }
+};
+
 class Macro final : public juce::Slider
 {
   public:
+    int destinations{-1};
     void paint(juce::Graphics &g) override
     {
         auto r = getLocalBounds();
-        text(g, r.removeFromTop(18), getTitle(), muted);
-        text(g, r.removeFromBottom(18), juce::String(juce::roundToInt(getValue() * 100)) + " %");
+        auto label = r.removeFromTop(18);
+        if (destinations > 0)
+            text(g, label.removeFromRight(16), juce::String(destinations), mint);
+        text(g, label, getTitle(), muted);
+        if (destinations == 0 && !isMouseOverOrDragging())
+            text(g, r.withHeight(16).withY(getHeight() - 18), "Unused", muted);
+        auto valueBounds = r.removeFromBottom(18);
+        if (destinations != 0 || isMouseOverOrDragging())
+            text(g, valueBounds, juce::String(juce::roundToInt(getValue() * 100)) + " %");
         for (int i = 0; i < 2; ++i)
         {
             auto c = r.getCentre().toFloat();
@@ -118,7 +141,10 @@ class Control final : public juce::Component,
                 text(g, bounds, owner.parameter.get_display(), yellow);
                 return;
             }
-            text(g, bounds.removeFromTop(17), owner.caption, muted);
+            auto label = bounds.removeFromTop(17);
+            if (owner.routes.count)
+                text(g, label.removeFromRight(15), juce::String(owner.routes.count), mint);
+            text(g, label, owner.caption, muted);
             text(g, bounds.removeFromBottom(17), owner.parameter.get_display());
             const auto mid = bounds.getCentre().toFloat();
             const float radius = std::min(14.f, .42f * bounds.getHeight());
@@ -131,9 +157,9 @@ class Control final : public juce::Component,
             const float end = -2.45f + 4.9f * float(getValue());
             arc(-2.45f, 2.45f, black, radius);
             arc(-2.45f, end, yellow, radius);
-            if (owner.modValue != 0)
-                arc(end, juce::jlimit(-2.45f, 2.45f, end + 4.9f * owner.modValue), mint,
-                    radius + 3);
+            if (owner.routes.low != owner.routes.high)
+                arc(std::max(-2.45f, end + 4.9f * owner.routes.low),
+                    std::min(2.45f, end + 4.9f * owner.routes.high), mint, radius + 3);
         }
     } dial{*this};
 
@@ -141,6 +167,7 @@ class Control final : public juce::Component,
     Parameter &parameter;
     juce::String caption;
     std::function<void(Parameter &)> describe;
+    Reach routes;
     bool editing{false};
     float value{};
 
@@ -206,6 +233,15 @@ class Control final : public juce::Component,
     {
         value = v;
         dial.setValue(v, juce::dontSendNotification);
+    }
+    void refresh(const Reach &current)
+    {
+        if (!(routes == current))
+        {
+            routes = current;
+            dial.repaint();
+        }
+        refresh();
     }
     void refresh()
     {

@@ -40,6 +40,8 @@ class Keys final : public juce::MidiKeyboardComponent
         float note{};
     };
     std::array<Response, 2> response;
+    std::array<float, 3> base{}, slopes{};
+    bool hasMorph{};
     int latest{-1};
     float latestVelocity{};
     int sceneCounts[2]{};
@@ -135,7 +137,34 @@ class Keys final : public juce::MidiKeyboardComponent
         range(first, last);
     }
     const juce::String &readout() const { return notes; }
+    int nearestKey(int x)
+    {
+        // Mapping sends mouse events to the panel, so JUCE's hit-tested
+        // getNoteAndVelocityAtPosition would reject the entire keyboard.
+        int best = first;
+        float distance = std::numeric_limits<float>::max();
+        for (int note = first; note <= last; ++note)
+        {
+            float d = std::abs(getRectangleForKey(note).getCentreX() - x);
+            if (d < distance)
+            {
+                best = note;
+                distance = d;
+            }
+        }
+        return best;
+    }
     bool mapping() const { return mode == 7; }
+    void keyFollow(std::array<float, 3> values, std::array<float, 3> amounts, bool morph)
+    {
+        if (base == values && slopes == amounts && hasMorph == morph)
+            return;
+        base = values;
+        slopes = amounts;
+        hasMorph = morph;
+        if (mode == 11)
+            repaint();
+    }
     bool filters() const { return mode == 9; }
     void setResponse(int index, float cutoff, const std::vector<juce::Point<float>> &points)
     {
@@ -179,7 +208,7 @@ class Keys final : public juce::MidiKeyboardComponent
         {
             split = splitNote;
             root = rootNote;
-            if (mapping())
+            if (mapping() || mode == 11)
                 repaint();
         }
     }
@@ -213,7 +242,7 @@ class Keys final : public juce::MidiKeyboardComponent
         i = 0;
         for (auto name : {"Keys", "Velocity", "History", "Tuning", "Voice cells", "MPE channels",
                           "Expression trails", "Map split and root", "Output spectrum",
-                          "Filter response", "Stereo scope"})
+                          "Filter response", "Stereo scope", "Key follow"})
         {
             m.addItem(100 + i, name, true, i == mode);
             ++i;
@@ -335,6 +364,31 @@ class Keys final : public juce::MidiKeyboardComponent
             auto b = getRectangleForKey(std::min(n + 1, last)).getCentreX();
             return a + (b - a) * (note - n);
         };
+        if (mode == 11)
+        {
+            g.fillAll(black.withAlpha(.7f));
+            const char *labels[]{"Cutoff 1", "Morph 1", "Amp release"};
+            juce::Colour colours[]{yellow, mint, ink};
+            for (int i = 0; i < 3; ++i)
+            {
+                if (i == 1 && !hasMorph)
+                    continue;
+                juce::Path line;
+                for (int n = first; n <= last; ++n)
+                {
+                    float value = juce::jlimit(0.f, 1.f, base[i] + slopes[i] * (n - root) / 12.f);
+                    if (n == first)
+                        line.startNewSubPath(xFor(n), 65.f - 44.f * value);
+                    else
+                        line.lineTo(xFor(n), 65.f - 44.f * value);
+                }
+                g.setColour(colours[i]);
+                g.strokePath(line, juce::PathStrokeType(1.5f));
+                text(g, {i * 170, 0, 170, 17}, juce::String(labels[i]) + "  " +
+                     juce::String(100.f * slopes[i], 1) + "% / oct", colours[i]);
+            }
+            return;
+        }
         if (mode == 8 || mode == 10)
         {
             g.fillAll(black.withAlpha(.73f));

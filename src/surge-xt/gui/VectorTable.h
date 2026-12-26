@@ -75,12 +75,13 @@ class Table final : public juce::Component
         count = 0;
         setVisible(w.oscdata->type.val.i == ot_wavetable);
     }
-    void update(const LiveState &state, int sc, int index)
+    void update(const LiveState &state, int sc, int index, const Reach &reach)
     {
         if (!isVisible() || !mode || !display || display->oscdata->type.val.i != ot_wavetable)
             return;
         auto &o = *display->oscdata;
-        float pos = juce::jlimit(0.f, 1.f, o.p[0].val.f), lo = pos, hi = pos;
+        float pos = juce::jlimit(0.f, 1.f, o.p[0].val.f);
+        float lo = std::max(0.f, pos + reach.low), hi = std::min(1.f, pos + reach.high);
         for (unsigned i = 0; i < state.frame.count; ++i)
         {
             auto &voice = state.voices[i];

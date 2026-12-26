@@ -5,6 +5,7 @@
 #include "VectorKeys.h"
 #include "VectorEffects.h"
 #include "VectorTable.h"
+#include "VectorSources.h"
 #include "sst/filters/FilterPlotter.h"
 
 namespace VectorUI
@@ -14,6 +15,7 @@ class Panel final : public juce::Component
     SurgeGUIEditor &editor;
     SurgeSynthesizer &engine;
     Keys keys;
+    Sources sources;
     LiveState live{};
     std::vector<std::unique_ptr<Control>> controls;
     std::vector<std::unique_ptr<juce::TextButton>> buttons;
@@ -48,6 +50,11 @@ class Panel final : public juce::Component
         auto &c = *controls.emplace_back(
             std::make_unique<Control>(editor, p, label, [this](Parameter &param) {
                 status = juce::String(param.get_full_name()) + "   " + param.get_display();
+                auto &r = reach[param.id];
+                if (r.count)
+                    status += "     Routes " + juce::String(r.count) + "     " +
+                              juce::String(100.f * r.low, 1) + "% to +" +
+                              juce::String(100.f * r.high, 1) + "%";
                 repaint(0, 902, 980, 22);
             }));
         c.setBounds(r.reduced(1));
@@ -161,7 +168,7 @@ class Panel final : public juce::Component
             int x = i * 240;
             section({x, 46, 240, 410}, names[i]);
             for (int j = 0; j < 4; ++j)
-                control({x + 25, 86 + j * 90, 190, 80}, *inputs[i][j]);
+                control({x + 25, 181 + j * 68, 190, 66}, *inputs[i][j]);
         }
         section({0, 456, 720, 344}, "FILTER PATH");
         row({10, 710, 700, 78}, {&s.fmInput[0], &s.fmInput[1], &s.oscillatorOff[0],
@@ -209,7 +216,58 @@ class Panel final : public juce::Component
                 control({670 + 64 * k, y + 28, 64, 92}, slot.p[k]);
         }
     }
-    std::array<std::unique_ptr<juce::Slider>, 8> macros;
+    std::array<std::unique_ptr<Macro>, 8> macros;
+    std::array<Reach, n_total_params> reach{};
+    void updateRouting()
+    {
+        auto &patch = engine.storage.getPatch();
+        int sc = editor.current_scene;
+        auto &scene = patch.scene[sc];
+        std::array<int, 8> counts{};
+        {
+            // Don't compete with an audio-thread patch change or hold the lock while drawing.
+            std::unique_lock lock(engine.storage.modRoutingMutex, std::try_to_lock);
+            if (!lock)
+                return;
+            reach.fill({});
+            auto add = [&](const auto &routes, int offset) {
+                for (const auto &route : routes)
+                {
+                    int id = route.destination_id + offset;
+                    if (route.muted || id < 0 || id >= n_total_params)
+                        continue;
+                    auto ms = modsources(route.source_id);
+                    if (ms >= ms_ctrl1 && ms <= ms_ctrl8)
+                        ++counts[ms - ms_ctrl1];
+                    float depth = patch.param_ptr[id]->get_modulation_f01(route.depth);
+                    reach[id].add(depth, engine.isBipolarModulation(ms), ms == ms_keytrack);
+                }
+            };
+            add(patch.modulation_global, 0);
+            add(scene.modulation_scene, patch.scene_start[sc]);
+            add(scene.modulation_voice, patch.scene_start[sc]);
+            // Macros are global, so include their destinations in the other scene.
+            for (auto *routes : {&patch.scene[1 - sc].modulation_scene,
+                                 &patch.scene[1 - sc].modulation_voice})
+                for (const auto &r : *routes)
+                    if (!r.muted && r.source_id >= ms_ctrl1 && r.source_id <= ms_ctrl8)
+                        ++counts[r.source_id - ms_ctrl1];
+        }
+        for (int i = 0; i < 8; ++i)
+            if (macros[i]->destinations != counts[i])
+            {
+                macros[i]->destinations = counts[i];
+                macros[i]->repaint();
+            }
+        auto &f = scene.filterunit[0];
+        auto &morph = scene.osc[0].p[0];
+        auto &release = scene.adsr[0].r;
+        keys.keyFollow({f.cutoff.get_value_f01(), morph.get_value_f01(), release.get_value_f01()},
+                       {reach[f.cutoff.id].keytrack + 12.f * f.keytrack.val.f /
+                            (f.cutoff.val_max.f - f.cutoff.val_min.f),
+                        reach[morph.id].keytrack, reach[release.id].keytrack},
+                       scene.osc[0].type.val.i == ot_wavetable);
+    }
     std::array<Surge::Widgets::OscillatorWaveformDisplay, 3> waves;
     std::array<Table, 3> tables;
     struct Curve
@@ -486,10 +544,7 @@ class Panel final : public juce::Component
     {
         if (!horizontal)
             return;
-        int n = keys.getNoteAndVelocityAtPosition(
-            {float(juce::jlimit(0, keys.getWidth() - 1, x)), 3.f}).note;
-        if (n < 0)
-            return;
+        int n = keys.nearestKey(x);
         if (cutoffControl)
         {
             auto &s = engine.storage.getPatch().scene[editor.current_scene];
@@ -755,6 +810,7 @@ class Panel final : public juce::Component
     }
     void reset()
     {
+        sources.invalidate();
         for (auto &curve : curves)
             curve.parameters.clear();
         pending = true;
@@ -773,8 +829,19 @@ class Panel final : public juce::Component
 
         if (patchButton->getButtonText() != juce::String(engine.storage.getPatch().name))
             patchButton->setButtonText(engine.storage.getPatch().name);
+        updateRouting();
+        if (page <= 1 && sources.update(engine.storage, editor.current_scene, waves))
+        {
+            if (page == 1)
+                repaint(0, 70, 1440, 730);
+            else
+            {
+                repaint(0, 70, 94, 206);
+                repaint(1004, 70, 94, 30);
+            }
+        }
         for (auto &c : controls)
-            c->refresh();
+            c->refresh(reach[c->target().id]);
         for (int i = 0; i < 8; ++i)
             if (!macros[i]->isMouseButtonDown())
                 macros[i]->setValue(engine.getMacroParameterTarget01(i),
@@ -784,7 +851,8 @@ class Panel final : public juce::Component
         if (page == 0)
         {
             for (int i = 0; i < 3; ++i)
-                tables[i].update(live, editor.current_scene, i);
+                tables[i].update(live, editor.current_scene, i,
+                                 reach[mappingPatch.scene[editor.current_scene].osc[i].p[0].id]);
         }
         if (page == 2)
             for (int i = 0; i < 6; ++i)
@@ -823,6 +891,8 @@ class Panel final : public juce::Component
             g.fillRect(r.reduced(1));
             text(g, r.reduced(7, 0), section.label, ink, juce::Justification::centredLeft);
         }
+        if (page <= 1)
+            sources.paint(g, page == 1);
         if (page == 2)
             for (int i = 0; i < 6; ++i)
                 plots[i].paint(g, 46 + i * 125);
@@ -856,6 +926,29 @@ class Panel final : public juce::Component
             {
                 g.setColour(f ? mint : yellow);
                 g.strokePath(curves[f].path, juce::PathStrokeType(1.6f));
+                if (curves[f].path.isEmpty() || curves[f].parameters.size() < 3)
+                    continue;
+                const Voice *latest = nullptr;
+                for (unsigned j = 0; j < live.frame.count; ++j)
+                    if (live.voices[j].scene == editor.current_scene &&
+                        (!latest || latest->id < live.voices[j].id))
+                        latest = &live.voices[j];
+                if (latest)
+                {
+                    float shift = (latest->cutoff[f] - curves[f].parameters[2]) *
+                                  (338.f * std::log10(2.f) / 36.f);
+                    if (std::isfinite(shift) && std::abs(shift) > .5f)
+                    {
+                        juce::Graphics::ScopedSaveState clip(g);
+                        g.reduceClipRegion(1099, 122, 340, 160);
+                        float dashes[]{2, 4};
+                        juce::Path path;
+                        juce::PathStrokeType(1.4f).createDashedStroke(
+                            path, curves[f].path, dashes, 2,
+                            juce::AffineTransform::translation(shift, 0));
+                        g.fillPath(path);
+                    }
+                }
             }
             for (unsigned j = 0; j < live.frame.count; ++j)
             {
