@@ -40,7 +40,9 @@ export function airwindowsActiveParameters(entry){
   const edits=choices[entry.name];
   if(!edits)return [];
   const implementation=entry.implementation.split('::').at(-1);
-  const header=readFileSync(root+'libs/airwindows/src/'+implementation+'.h','utf8');
+  // The registry class Deckwrecka lives in DeckWrecka.h on case-sensitive systems.
+  const file=implementation==='Deckwrecka'?'DeckWrecka':implementation;
+  const header=readFileSync(root+'libs/airwindows/src/'+file+'.h','utf8');
   return edits.map(([member,value])=>{
     const index=header.match(new RegExp(member+'\\s*=\\s*(\\d+)'));
     if(!index)throw Error('Review active Airwindows fixture parameter: '+entry.name);

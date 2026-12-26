@@ -17,7 +17,7 @@ bash web/scripts/build-wclap.sh
 python3 web/scripts/package-wclap.py
 ```
 
-The browser build uses the JUCE worker and the WCLAP sound module. Use the editor and DSP from the same build. Protocol 3 adds message 72, a live frame followed by the active voice records. The editor can read snapshots without traversing the audio thread’s voice lists.
+The browser build uses the JUCE worker and the WCLAP sound module. Use the editor and DSP from the same build. Protocol 3 adds message 72, a live frame followed by the active voice records. Message 73 carries the host track color when available. The editor can read snapshots without traversing the audio thread’s voice lists.
 
 ## Audio regression checks
 
@@ -31,6 +31,15 @@ cmake --build build-reference --target surge-engine-reference
 From the clean Surge checkout, run `python3 /path/to/vector/web/scripts/audio-baseline.py record /path/to/references`. From Vector, run `python3 web/scripts/audio-baseline.py check /path/to/references`. Recording refuses an existing directory. Each reference is a three-second stereo float capture with a one-second MIDI note. The script records only repeatable renders.
 
 Run `npm ci --prefix web` and `npm test --prefix web -- wclap-parity.spec.js wclap-webview.spec.js` after building the WebAssembly module. Check the test count because the parity tests skip missing builds.
+
+Run `node web/scripts/compare-surge.mjs /path/to/surge/build-wclap/wclap/module.wasm` to load the two WCLAP instruments side by side. It checks each channel of the five factory templates at 44.1 and 48 kHz. Use the same Emscripten version and compiler options for each module.
+
+For a quick check of the note mapping, chord labels and live data transport, run:
+
+```sh
+c++ -std=c++20 -O2 src/surge-web/VectorMonitorCheck.cpp -o build-reference/vector-monitor-check
+build-reference/vector-monitor-check
+```
 
 ## Distribution
 
