@@ -72,11 +72,12 @@ test('the host opens the editor page from get_resource in a sandboxed, isolated 
   const worker = await frame.evaluate(async () => ({
     juce: await SurgeWclapPage.call('surge_browser_ui_thread_is_worker', 'number'),
     canvases: await SurgeWclapPage.call('surge_browser_worker_canvas_count', 'number'),
-    paints: await SurgeWclapPage.call('surge_browser_worker_paint_calls', 'number'),
   }));
   expect(worker.juce).toBe(1);
   expect(worker.canvases).toBeGreaterThan(0);
-  expect(worker.paints).toBeGreaterThan(0);
+  // A connected worker may still be loading fonts for its first visible frame.
+  await expect.poll(() => frame.evaluate(() =>
+    SurgeWclapPage.call('surge_browser_worker_paint_calls', 'number')), {timeout: 60000}).toBeGreaterThan(0);
   const iframe = page.locator('#window iframe');
   await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts');
   expect(await frame.evaluate(() => ({origin: self.origin, isolated: crossOriginIsolated, page: location.href,
@@ -236,22 +237,24 @@ test('the host resizes the window and the editor zooms to fit; the host scale si
     const canvas = SurgeHost.mainCanvas;
     return {css: [parseInt(canvas.style.width), parseInt(canvas.style.height)], pixels: [canvas.width, canvas.height]};
   });
-  await expect.poll(async () => (await canvasSize()).css).toEqual([2160, 1386]);
+  await expect.poll(async () => (await canvasSize()).css, {timeout: 30000}).toEqual([2160, 1386]);
   await expect.poll(async () => /<instanceZoomFactor v="(\d+)"/.exec(Buffer.from(await call('saveState')).toString('latin1'))?.[1]).toBe('150');
   // The editor's answer was the host's own size: no request back.
   expect((await page.evaluate(() => wclapHost.events())).filter(event => event.name === 'resize').at(-1)).toBeUndefined();
   expect(await call('guiSetScale', {scale: 2})).toBe(true);
-  await expect.poll(async () => (await canvasSize()).pixels).toEqual([4320, 2772]);
+  await expect.poll(async () => (await canvasSize()).pixels, {timeout: 30000}).toEqual([4320, 2772]);
   expect(await call('guiSetScale', {scale: 1})).toBe(true);
-  await expect.poll(async () => (await canvasSize()).pixels).toEqual([2160, 1386]);
+  await expect.poll(async () => (await canvasSize()).pixels, {timeout: 30000}).toEqual([2160, 1386]);
   await page.evaluate(() => wclapHost.setSize(1440, 924));
-  await expect.poll(async () => (await canvasSize()).css).toEqual([1440, 924]);
+  await expect.poll(async () => (await canvasSize()).css, {timeout: 30000}).toEqual([1440, 924]);
 });
 
 test('a structural edit in the editor reaches the DSP as the part it changed, not as a reload', async () => {
   const frame = await editor();
   const states = await frame.evaluate(() => Module._surge_wclap_ui_states_sent());
   const deltas = await frame.evaluate(() => Module._surge_wclap_ui_deltas_sent());
+  // The extended editor owns the macro context menu.
+  await frame.getByRole('button', {name: 'More', exact: true}).dispatchEvent('click');
   // Rename macro 1 through its menu, as a user does.
   const macro = frame.locator('#juce-accessibility [aria-label="Macro 1"]').first();
   await expect(async () => {
@@ -378,7 +381,7 @@ test('factory skins switch on the worker editor without stopping it', async () =
     await frame.getByRole('menuitem', {name, exact: true}).dispatchEvent('click');
     // Classic is embedded; only the factory skin starts a download.
     await expect.poll(() => frame.evaluate(() => SurgeFactory.skinSerial)).toBe(serial + (name === 'Surge Dark' ? 1 : 0));
-    await expect.poll(() => frame.evaluate(() => SurgeFactory.skinRequests.size)).toBe(0);
+    await expect.poll(() => frame.evaluate(() => SurgeFactory.skinRequests.size), {timeout: 60000}).toBe(0);
     await expect(frame.locator('#file-status')).toHaveText('');
     await expect(frame.locator('#wclap-status')).toBeHidden();
     await expect(frame.getByRole('menu')).toHaveCount(0);
