@@ -71,12 +71,20 @@
             { SurgeTextInput.sync($0, $1, JSON.parse(UTF8ToString($2))); }, inputPeerId,
             inputGeneration, json.toRawUTF8());
     }
+#if SURGE_WCLAP_UI
+    void paintInput(LowLevelGraphicsContext &context)
+#else
     void paintInput()
+#endif
     {
         auto *target = activeInput();
         if (!target || inputFormats.empty()) return;
+#if SURGE_WCLAP_UI
+        Graphics g(context);
+#else
         Graphics g(backing);
         g.addTransform(AffineTransform::scale(float(pixelScale)));
+#endif
         g.reduceClipRegion(component.getLocalArea(inputComponent.getComponent(), inputComponent->getLocalBounds()));
         g.setColour(inputComponent->findColour(TextEditor::textColourId, true));
         for (const auto &format : inputFormats)

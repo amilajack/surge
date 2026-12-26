@@ -117,12 +117,12 @@ test('the Vector header, performance strip and keyboard occupy separate regions'
   expect(fileButton.y + fileButton.height).toBeLessThan(panel.y + panel.height * 46 / 924);
 });
 
-test('a browser without worker canvas support explains why the editor cannot open', async ({browser}) => {
+test('a browser without WebGPU explains why the editor cannot open', async ({browser}) => {
   const unsupported = await browser.newPage();
   try {
     await unsupported.goto(origin + '/host/index.html');
     const html = fs.readFileSync(path.join(bundle, 'ui/index.html'), 'utf8').replace('<script>',
-      '<script>Object.defineProperty(window,"OffscreenCanvas",{value:undefined,configurable:true})</script><script>');
+      '<script>Object.defineProperty(navigator,"gpu",{value:undefined,configurable:true})</script><script>');
     await unsupported.evaluate(srcdoc => {
       const iframe = document.createElement('iframe');
       iframe.id = 'unsupported-editor';
@@ -132,7 +132,7 @@ test('a browser without worker canvas support explains why the editor cannot ope
       document.body.append(iframe);
     }, html);
     await expect(unsupported.frameLocator('#unsupported-editor').locator('#wclap-message'))
-      .toContainText('cannot run the editor on a worker canvas');
+      .toContainText('Vector requires WebGPU');
   } finally {
     await unsupported.close();
   }
@@ -152,15 +152,37 @@ test('notes play through the DSP and the editor shows meters, voices and keys', 
   // note-on repaint or a marker frozen at the same position must fail.
   const moving = frame.evaluate(async () => {
     const layer = document.getElementById('vector-motion');
-    const ctx = layer.getContext('2d');
+    const ctx = layer.getContext('webgpu');
+    const {device} = VectorGPU;
     const positions = new Set();
+    const finish = GPUCommandEncoder.prototype.finish;
+    const acquire = ctx.getCurrentTexture.bind(ctx);
+    let texture, pending;
+    ctx.getCurrentTexture = () => (texture = acquire());
+    const buffer = device.createBuffer({size:1536,usage:GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
+    GPUCommandEncoder.prototype.finish = function(...args) {
+      if (texture && !pending) {
+        this.copyTextureToBuffer({texture,origin:[187,525]},
+          {buffer,bytesPerRow:1536},[357,1]);
+        pending = Promise.resolve().then(async () => {
+          await buffer.mapAsync(GPUMapMode.READ);
+          const pixels = new Uint8Array(buffer.getMappedRange());
+          const x = pixels.findIndex((v,i) => i % 4 === 3 && v > 100);
+          if (x >= 0) positions.add(x);
+          buffer.unmap();
+          pending = false;
+        });
+      }
+      texture = null;
+      return finish.apply(this,args);
+    };
     const end = performance.now() + 5000;
-    while (performance.now() < end && positions.size < 4) {
+    while (performance.now() < end && positions.size < 4)
       await new Promise(resolve => setTimeout(resolve, 35));
-      const pixels = ctx.getImageData(187, 525, 357, 1).data;
-      const x = pixels.findIndex((v, i) => i % 4 === 3 && v > 100);
-      if (x >= 0) positions.add(x);
-    }
+    GPUCommandEncoder.prototype.finish = finish;
+    delete ctx.getCurrentTexture;
+    await pending;
+    buffer.destroy();
     return positions.size;
   });
   await call('note', {key: 60, velocity: 0.8, on: true});
@@ -557,5 +579,18 @@ test('factory skins switch on the worker editor without stopping it', async () =
     await frame.locator('body').press('Escape');
     await expect(frame.getByRole('menu')).toHaveCount(0);
     expect(await frame.evaluate(() => SurgeWclapPage.call('surge_browser_ui_thread_is_worker', 'number'))).toBe(1);
+  }
+});
+
+test('losing the WebGPU device shows a retry message and leaves audio running', async () => {
+  const frame = await editor();
+  await frame.evaluate(() => VectorGPU.device.destroy());
+  await expect(frame.locator('#wclap-status')).toBeVisible();
+  await expect(frame.locator('#wclap-message')).toContainText('WebGPU');
+  await call('note', {key:60, velocity:.8, on:true});
+  try {
+    await expect.poll(async () => (await call('stats')).peak, {timeout:10000}).toBeGreaterThan(.001);
+  } finally {
+    await call('note', {key:60, on:false});
   }
 });

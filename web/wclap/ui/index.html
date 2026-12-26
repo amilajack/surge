@@ -50,8 +50,8 @@ canvas{position:absolute;touch-action:none}
   const message = document.getElementById('wclap-message');
   const progress = document.getElementById('wclap-progress');
   const fail = error => {
-    message.textContent = 'Vector editor stopped: ' + String(error && error.message || error) +
-      '. Close and reopen the editor to retry; audio remains available.';
+    message.textContent = 'Vector editor stopped: ' + String(error && error.message || error).replace(/\.$/, '') +
+      '. Close and reopen the editor to retry. Audio remains available.';
     progress.hidden = true;
     status.hidden = false;
     for (const waiting of calls.values()) waiting.reject(error);
@@ -258,15 +258,11 @@ canvas{position:absolute;touch-action:none}
         this.worker.postMessage({surgeCall: {id, name, returnType, argTypes, args}});
       });
     },
-    transferCanvas(canvas) {
-      if (!this.worker) throw new Error('Vector editor worker is unavailable');
-      const offscreen = canvas.transferControlToOffscreen();
-      this.worker.postMessage({surgeCanvas: {id: canvas.id, canvas: offscreen}}, [offscreen]);
-    },
     userFiles,
     send(buffer) { window.parent.postMessage(buffer, '*', [buffer]); },
     // The editor is up and has said Hello: plug-in messages can be delivered.
     ready() {
+      if (stopped) return;
       receiving = true;
       if (projectScale !== null) sendProjectScale();
       deliver();
@@ -296,9 +292,12 @@ canvas{position:absolute;touch-action:none}
     fail(new Error('this window is not cross-origin isolated, which the editor needs for its threads'));
     return;
   }
-  if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function' ||
-      typeof HTMLCanvasElement.prototype.transferControlToOffscreen !== 'function') {
-    fail(new Error('this browser cannot run the editor on a worker canvas'));
+  if (!navigator.gpu) {
+    fail(new Error('Vector requires WebGPU. Enable graphics acceleration or use a WebGPU-capable host'));
+    return;
+  }
+  if (typeof Worker !== 'function') {
+    fail(new Error('Vector requires web workers'));
     return;
   }
   const load = async (name, as) => {
@@ -321,6 +320,7 @@ canvas{position:absolute;touch-action:none}
       load('support.js'), load('library.js'), load('vector-wclap-ui.js'), load('vector-wclap-ui.wasm', 'bytes')]);
     message.textContent = 'Starting Vector…';
     await runScript(new Blob([support], {type: 'text/javascript'}));
+    await VectorGPU.start(fail);
     const libraryUrl = URL.createObjectURL(new Blob([library], {type: 'text/javascript'}));
     globalThis.SurgeFactoryLibrary = (await import(libraryUrl)).FactoryLibrary;
     const glueBlob = new Blob([glue], {type: 'text/javascript'});

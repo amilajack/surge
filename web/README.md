@@ -6,24 +6,24 @@ editors remain the existing Surge sources.
 
 ## Embedded WCLAP editor performance requirements
 
-The WCLAP editor runs inside a DAW, so its UI must not monopolize the DAW's
-browser main thread. Run JUCE editor updates, rasterization, and canvas drawing
-in a dedicated worker with a transferred `OffscreenCanvas` on supported Chrome
-and desktop-app runtimes. Keep page-thread work limited to DOM input, accessible
-controls, and bounded message forwarding. Coalesce redundant repaint and input
-messages, and cap in-flight frames so a busy editor cannot build an unbounded
-queue or delay DAW controls. The plug-in's audio path must remain independent of
-editor rendering and must never wait for a UI frame.
+Vector requires WebGPU, cross-origin isolation and web workers. A sandboxed
+srcdoc can expose WebGPU while its opaque-origin blob workers have no GPU
+access. The JUCE pthread handles layout, input, text shaping and clipped
+coverage spans. The page submits these spans from shared WASM memory as
+instanced rectangles. WGSL samples images and gradients, and WebGPU blends
+the results into persistent textures for each window. Dirty regions accumulate
+in JUCE while a previous submission is outstanding.
 
-Detect worker, `OffscreenCanvas`, and cross-origin-isolation support at runtime.
-If a supported browser lacks a required capability, give the user a clear
-explanation and keep the host responsive; do not silently move expensive editor
-painting back onto the DAW's page thread. Verify these requirements with a
-running WCLAP host, including heavy editor activity, resize, close/reopen, and
-error recovery. Measure DAW page-thread responsiveness and editor frame cost
-before and after changing this boundary. `OffscreenCanvas` moves drawing work
-off the page thread but does not reserve GPU time, so test contention under a
-heavy DAW project as well.
+Live plots have a separate transparent WebGPU surface driven by the display
+clock. Audio processing never waits for either surface. If device creation
+fails or the device is lost, the editor explains how to retry. There is no
+Canvas 2D path in the Vector WCLAP target. The standalone Surge browser
+target has its own window peer build.
+
+On GPU-less Linux CI, set VECTOR_TEST_SWIFTSHADER=1 and point VK_ICD_FILENAMES
+at Chromium's vk_swiftshader_icd.json for the Playwright host tests. This
+checks shader output and host interaction. Measure sustained refresh and
+contention on a physical GPU with an active DAW project.
 
 **Development port, not a completed browser release.** Build success alone is
 not a parity result. Native packaging remains available until reference captures

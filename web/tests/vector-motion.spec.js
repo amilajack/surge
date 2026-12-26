@@ -3,7 +3,7 @@ import {test, expect} from '@playwright/test';
 import path from 'node:path';
 import {root} from './helpers/wclap.js';
 
-// Drive the real canvas renderer with independent, deterministic display and
+// Inspect the GPU instance stream with independent, deterministic display and
 // packet clocks. Count distinct drawn positions, not just callback invocations.
 test.beforeEach(async ({page}) => {
   await page.setContent('<canvas width="1440" height="924"></canvas>');
@@ -14,6 +14,22 @@ test.beforeEach(async ({page}) => {
     window.requestAnimationFrame = cb => { callbacks.set(++serial, cb); return serial; };
     window.cancelAnimationFrame = key => callbacks.delete(key);
     window.SurgeHost = {mainCanvas: document.querySelector('canvas')};
+    // Stub only the device boundary. The host suite reads real GPU pixels.
+    window.GPUBufferUsage = {VERTEX: 1};
+    window.VectorGPU = {
+      surface: () => ({getCurrentTexture: () => ({createView() {}})}),
+      pipeline: async () => ({}),
+      device: {
+        createCommandEncoder: () => ({finish() {}}),
+        queue: {submit() {}, onSubmittedWorkDone: () => ({then(done) { done(); }})},
+      },
+      pass: () => ({setPipeline() {}, setVertexBuffer() {}, draw() {}, end() {}}),
+      upload(buffers, name, usage, data, offset, length) {
+        const vertices = new Float32Array(data,offset,length/4);
+        for (let i = 0; i < vertices.length; i += 10)
+          if (vertices[i+9] === 10) clock.x = vertices[i];
+      },
+    };
     window.clock = {
       pending: () => callbacks.size,
       tick(t) {
@@ -39,18 +55,13 @@ test.beforeEach(async ({page}) => {
     };
   });
   await page.addScriptTag({path: path.join(root, 'web/browser/vector-motion.js')});
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    await VectorMotion.init();
     const empty = {points: []};
     window.osc = {visible: true, page: 0, scene: 0, envelope: 0, lfo: 0,
       curves: [empty, empty, empty, {points: [661, 550, 1093, 550]}], tables: []};
     VectorMotion.configure(osc);
     clock.tick(0);
-    const ctx = document.querySelector('#vector-motion').getContext('2d');
-    const arc = ctx.arc.bind(ctx);
-    ctx.arc = (x, y, r, ...args) => {
-      if (r === 10) clock.x = x;
-      arc(x, y, r, ...args);
-    };
   });
 });
 
@@ -124,4 +135,22 @@ test('FX and scope draw between packets and stop when silent', async ({page}) =>
     return {moved, idle, active, stopped: clock.pending()};
   });
   expect(result).toEqual({moved: true, idle: 0, active: 1, stopped: 0});
+});
+
+test('a busy GPU drops stale frames and resumes at the newest phase', async ({page}) => {
+  const result = await page.evaluate(() => {
+    const done = [];
+    VectorGPU.device.queue.onSubmittedWorkDone = () => ({then(cb) { done.push(cb); }});
+    for (let i = 0; i < 10; ++i) {
+      clock.live(i * 20, i / 20);
+      clock.tick(i * 20);
+    }
+    const blocked = {count:done.length, x:clock.x};
+    done.shift()();
+    clock.tick(200);
+    return {blocked, count:done.length, x:clock.x};
+  });
+  expect(result.blocked.count).toBe(2);
+  expect(result.count).toBe(2);
+  expect(result.x).toBeGreaterThan(result.blocked.x + 50);
 });

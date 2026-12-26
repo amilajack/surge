@@ -27,7 +27,7 @@ FACTORY = ['patches_factory', 'wavetables', 'fx_presets', 'modulator_presets', '
            'skins', 'impulses_factory']
 # Classic scripts the editor's native code calls into (EM_ASM), in load order.
 SUPPORT = ['runtime.js', 'reports.js', 'user-files.js', 'clipboard.js', 'text-input.js', 'accessibility.js',
-           'tuning-library.js', 'archive-recovery.js', 'audio-lifecycle.js', 'vector-motion.js']
+           'tuning-library.js', 'archive-recovery.js', 'audio-lifecycle.js', 'vector-gpu.js', 'vector-motion.js']
 EMSDK_REVISION = 'a2b92777574c2feda07994cd4f1079a3dfc151f8'
 UI_FILES = ['vector-wclap-ui.js', 'vector-wclap-ui.wasm', 'vector-wclap-ui.data']
 

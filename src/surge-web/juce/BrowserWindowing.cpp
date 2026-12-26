@@ -48,6 +48,9 @@ TextInputTarget *browserCompositionTarget = nullptr;
 uint64_t browserCompositionSerial = 0;
 Component::SafePointer<Component> browserCompositionComponent;
 } // namespace
+#if SURGE_WCLAP_UI
+#include "BrowserGPU.h"
+#endif
 class BrowserPeer final : public ComponentPeer
 {
     const int inputPeerId{++browserPeerId};
@@ -55,12 +58,17 @@ class BrowserPeer final : public ComponentPeer
     Rectangle<int> bounds;
     bool visible = true, fullscreen = false, dirty = true, repaintAll = true;
     double pixelScale = 1.;
+#if SURGE_WCLAP_UI
+    BrowserBatch batch;
+    Rectangle<int> backing;
+#else
     Image backing;
+    std::vector<uint8_t> rgba;
+#endif
     // What needs painting, in component coordinates: only that part of the backing
     // store is repainted and copied to the canvas (at 2x a full repaint is four
     // times the pixels, and meters repaint 30 times a second).
     RectangleList<int> dirtyRegion;
-    std::vector<uint8_t> rgba;
     static double windowPixelRatio() { return MAIN_THREAD_EM_ASM_DOUBLE({ return SurgeHost.pixelRatio(); }); }
     static ModifierKeys mouseModifiers(const EmscriptenMouseEvent &event)
     {
@@ -177,7 +185,6 @@ class BrowserPeer final : public ComponentPeer
                 if (!$2) c.tabIndex = 0;
                 c.setAttribute('aria-label', UTF8ToString($1));
                 SurgeHost.register(c, $3);
-                if (Module.surgeWclap) SurgeWclapPage.transferCanvas(c);
                 c.addEventListener('blur', event => { c.surgeFocusDestination=event.relatedTarget?.dataset.jucePeer || ""; }, true);
                 c.addEventListener('contextmenu', e => e.preventDefault());
                 SurgeBrowser.attachFileDrop(c, $4);
@@ -213,7 +220,7 @@ class BrowserPeer final : public ComponentPeer
         emscripten_set_focus_callback(selector.toRawUTF8(), nullptr, true, nullptr);
         emscripten_set_blur_callback(selector.toRawUTF8(), nullptr, true, nullptr);
         EM_ASM({ globalThis.SurgeWorkerCanvas?.remove(UTF8ToString($0)); }, canvasId.toRawUTF8());
-        MAIN_THREAD_EM_ASM({ SurgeHost.unregister(UTF8ToString($0)); }, canvasId.toRawUTF8());
+        MAIN_THREAD_EM_ASM({ globalThis.VectorGPU?.remove(SurgeHost.canvas(UTF8ToString($0))); SurgeHost.unregister(UTF8ToString($0)); }, canvasId.toRawUTF8());
     }
     void *getNativeHandle() const override { return const_cast<BrowserPeer *>(this); }
     void setVisible(bool value) override
@@ -239,16 +246,20 @@ class BrowserPeer final : public ComponentPeer
         pixelScale = windowPixelRatio();
         if (r.getWidth() > 0 && r.getHeight() > 0)
         {
+#if SURGE_WCLAP_UI
+            backing = (r.withZeroOrigin().toFloat() * float(pixelScale)).getSmallestIntegerContainer();
+#else
             backing = Image(Image::ARGB, int(std::ceil(r.getWidth() * pixelScale)),
                             int(std::ceil(r.getHeight() * pixelScale)), true);
             rgba.resize(size_t(backing.getWidth()) * backing.getHeight() * 4);
+#endif
         }
         EM_ASM({ globalThis.SurgeWorkerCanvas?.prepare(UTF8ToString($0), $1, $2); },
                canvasId.toRawUTF8(), backing.getWidth(), backing.getHeight());
         MAIN_THREAD_EM_ASM(
             {
                 const c = SurgeHost.canvas(UTF8ToString($0));
-                if (!Module.surgeWclap) { c.width = $5; c.height = $6; }
+                if (c.width !== $5 || c.height !== $6) { c.width = $5; c.height = $6; }
                 c.style.width = $3 + 'px';
                 c.style.height = $4 + 'px';
                 c.style.left = $1 + 'px';
@@ -342,8 +353,13 @@ class BrowserPeer final : public ComponentPeer
         if (dirty || (inputActive && (!isFocused() ||
             findCurrentTextInputTarget() != dynamic_cast<TextInputTarget *>(inputComponent.getComponent()))))
             syncInput();
-        if (!dirty || !visible || backing.isNull())
+        if (!dirty || !visible || backing.getWidth() <= 0 || backing.getHeight() <= 0)
             return;
+#if SURGE_WCLAP_UI
+        if (!EM_ASM_INT({ return SurgeWorkerCanvas.ready(UTF8ToString($0)); }, canvasId.toRawUTF8()))
+            return; // Retain invalidations until GPU submission complete.
+        const ScopeGuard present{[this] { batch.submit(canvasId); }};
+#endif
         dirty = false;
         // Composition underlines are drawn over the whole window: repaint all of it.
         const auto window = bounds.withZeroOrigin();
@@ -387,6 +403,15 @@ class BrowserPeer final : public ComponentPeer
         if (x1 <= x0 || y1 <= y0)
             return;
         const Rectangle<int> pixels(x0, y0, x1 - x0, y1 - y0);
+#if SURGE_WCLAP_UI
+        BrowserGPUContext context(batch, backing);
+        context.clipToRectangle(pixels);
+        context.setFill(FillType(Colours::transparentBlack));
+        context.fillRect(pixels, true);
+        context.addTransform(AffineTransform::scale(float(pixelScale)));
+        handlePaint(context);
+        paintInput(context);
+#else
         backing.clear(pixels);
         {
             auto context = backing.createLowLevelContext();
@@ -415,9 +440,7 @@ class BrowserPeer final : public ComponentPeer
         }
         EM_ASM(
             {
-                if (globalThis.SurgeWorkerCanvas) {
-                    SurgeWorkerCanvas.paint(UTF8ToString($0), $1, $2, $3, $4, $5);
-                } else {
+                {
                     const c = SurgeHost.canvas(UTF8ToString($0));
                     const context = c.surgeContext ||= c.getContext('2d');
                     const image = c.surgeImage?.width === $3 && c.surgeImage.height === $4
@@ -427,6 +450,7 @@ class BrowserPeer final : public ComponentPeer
                 }
             },
             canvasId.toRawUTF8(), x0, y0, pixels.getWidth(), pixels.getHeight(), rgba.data());
+#endif
     }
     void setAlpha(float alpha) override
     {
@@ -434,7 +458,11 @@ class BrowserPeer final : public ComponentPeer
             { SurgeHost.canvas(UTF8ToString($0)).style.opacity = $1; }, canvasId.toRawUTF8(),
             alpha);
     }
+#if SURGE_WCLAP_UI
+    StringArray getAvailableRenderingEngines() override { return {"WebGPU"}; }
+#else
     StringArray getAvailableRenderingEngines() override { return {"JUCE software renderer"}; }
+#endif
     void textInputRequired(Point<int>, TextInputTarget &) override { syncInput(); }
     void dismissPendingTextInput() override { syncInput(); closeInputMethodContext(); }
 #include "BrowserTextInput.inc"
