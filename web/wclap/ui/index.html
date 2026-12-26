@@ -258,11 +258,24 @@ canvas{position:absolute;touch-action:none}
     // The editor is up and has said Hello: plug-in messages can be delivered.
     ready() {
       receiving = true;
+      if (projectScale !== null) sendProjectScale();
       deliver();
       globalThis.SurgeAccessibility?.attach(Module);
       status.hidden = true;
     },
   };
+  // Sonata sends only pitch classes. Do not pass arbitrary host calls through
+  // to the worker or involve the sound module in keyboard highlighting.
+  let projectScale = null;
+  const sendProjectScale = () => globalThis.SurgeWclapPage.call(
+    'vector_project_scale', 'number', ['number'], [projectScale]).catch(fail);
+  addEventListener('message', event => {
+    if (event.source !== window.parent || event.data?.type !== 'sonata.vector.scale') return;
+    const mask = event.data.mask;
+    if (!Number.isInteger(mask) || mask < 0 || mask > 0xfff || mask === projectScale) return;
+    projectScale = mask;
+    if (receiving) sendProjectScale();
+  });
   addEventListener('message', event => {
     if (event.source !== window.parent || !(event.data instanceof ArrayBuffer)) return;
     if (event.data.byteLength < 4) return;

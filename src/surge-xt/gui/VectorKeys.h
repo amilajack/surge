@@ -3,9 +3,23 @@
 #include "dsp/VectorChord.h"
 #include "UserDefaults.h"
 #include "VectorSpectrum.h"
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+#endif
 
 namespace VectorUI
 {
+#if defined(__EMSCRIPTEN__)
+// Each sandboxed editor runs in its own worker. This is display state only.
+inline unsigned projectPitchClasses{};
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned vector_project_scale(int mask)
+{
+    if (mask >= 0 && mask <= 0xfff)
+        projectPitchClasses = unsigned(mask);
+    return projectPitchClasses;
+}
+#endif
+
 class Keys final : public juce::MidiKeyboardComponent
 {
     SurgeStorage &storage;
@@ -30,6 +44,8 @@ class Keys final : public juce::MidiKeyboardComponent
     };
     std::array<std::array<Point, 128>, 120> expression{};
     int tonic{}, scale{}, split{}, root{};
+    unsigned projectMask{};
+    bool followProject{true};
     unsigned cursor{};
     int palette{}, mode{};
     bool follow{}, hold{}, snap{true}, ownsAudio{};
@@ -82,7 +98,10 @@ class Keys final : public juce::MidiKeyboardComponent
         }
         // Scale highlighting is visual only. All notes remain playable.
         constexpr unsigned masks[] = {0xfff, 0xab5, 0x5ad, 0x6ad, 0x295};
-        if (!(masks[scale] & (1u << ((n + 12 - tonic) % 12))))
+        const bool inScale = followProject && projectMask
+                                 ? (projectMask & (1u << (n % 12))) != 0
+                                 : (masks[scale] & (1u << ((n + 12 - tonic) % 12))) != 0;
+        if (!inScale)
             base = base.interpolatedWith(black, .68f);
         auto v = velocity[n] > 0 ? velocity[n] : (down ? 1.f : 0.f);
         auto fill = palette == 6 ? base.interpolatedWith(accent, glow[n] * .6f) : base;
@@ -179,6 +198,13 @@ class Keys final : public juce::MidiKeyboardComponent
     }
     void updateAudio(bool enabled, bool overlay)
     {
+#if defined(__EMSCRIPTEN__)
+        if (projectMask != projectPitchClasses)
+        {
+            projectMask = projectPitchClasses;
+            repaint();
+        }
+#endif
         // The oscilloscope owns the single-consumer FIFO for its entire lifetime.
         if (overlay || !enabled || (mode != 8 && mode != 10))
         {
@@ -233,6 +259,8 @@ class Keys final : public juce::MidiKeyboardComponent
             scales.addItem(50 + i, name, true, i == scale);
             ++i;
         }
+        if (projectMask)
+            m.addItem(23, "Follow project scale", true, followProject);
         m.addSubMenu("Key", tonics);
         m.addSubMenu("Scale", scales);
         m.addItem(20, "Follow hands", true, follow);
@@ -257,10 +285,16 @@ class Keys final : public juce::MidiKeyboardComponent
                                 if (self->analysis)
                                     self->analysis->reset();
                             }
-                            else if (id >= 50)
-                                self->scale = id - 50;
                             else if (id >= 30)
-                                self->tonic = id - 30;
+                            {
+                                self->followProject = false;
+                                if (id >= 50)
+                                    self->scale = id - 50;
+                                else
+                                    self->tonic = id - 30;
+                            }
+                            else if (id == 23)
+                                self->followProject = !self->followProject;
                             else if (id == 22)
                                 self->snap = !self->snap;
                             else if (id == 21)

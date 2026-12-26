@@ -129,6 +129,28 @@ test('notes play through the DSP and the editor shows meters, voices and keys', 
   await expect.poll(() => frame.evaluate(() => Module._surge_browser_active_voices()), {timeout: 15000}).toBe(0);
 });
 
+test('project scale follows the parent window and never alters note input', async () => {
+  const frame = await editor();
+  const send = mask => page.locator('#window iframe').evaluate((iframe, mask) =>
+    iframe.contentWindow.postMessage({type: 'sonata.vector.scale', mask}, '*'), mask);
+  const read = () => frame.evaluate(() =>
+    SurgeWclapPage.call('vector_project_scale', 'number', ['number'], [-1]));
+  await send(0xab5);
+  await expect.poll(read).toBe(0xab5);
+  await send(0x1001);
+  await send('0');
+  await frame.evaluate(() => window.postMessage({type: 'sonata.vector.scale', mask: 0xfff}, '*'));
+  // C sharp remains playable under C major.
+  await call('note', {key: 61, velocity: 0.8, on: true});
+  await expect.poll(() => frame.evaluate(() => Module._surge_browser_active_voices())).toBeGreaterThan(0);
+  expect(await read()).toBe(0xab5);
+  await call('note', {key: 61, on: false});
+  await send(0x5ad);
+  await expect.poll(read).toBe(0x5ad);
+  await send(0);
+  await expect.poll(read).toBe(0);
+});
+
 test('wheel assignment opens the matrix without moving the target', async () => {
   const frame = await editor();
   const iframe = page.locator('#window iframe');
