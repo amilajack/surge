@@ -304,6 +304,8 @@ void ConditionerEffect::init_ctrltypes()
 
 void ConditionerEffect::init_default_values()
 {
+    for (int i = cond_bass; i <= cond_gain; ++i)
+        fxdata->p[i].val.f = 0.f;
     fxdata->p[cond_bass].deactivated = false;
     fxdata->p[cond_treble].deactivated = false;
     fxdata->p[cond_hpwidth].val.f = -60;

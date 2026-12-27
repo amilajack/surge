@@ -7,7 +7,7 @@
 import {test, expect} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import {bundle, loadModule, createPlugin, PLUGIN_ID, WEBVIEW_VERSION} from './helpers/wclap.js';
+import {bundle, loadModule, createPlugin, juceHash, PLUGIN_ID, WEBVIEW_VERSION} from './helpers/wclap.js';
 import {EVENT} from '../wclap/host/clap-host.mjs';
 import {memoryFiles} from '../wclap/host/wasi.mjs';
 
@@ -170,4 +170,25 @@ test('the Modern folder holds eight patches with four named, assigned macros eac
     expect(/<meta name="([^"]*)" category="([^"]*)"/.exec(state).slice(1)).toEqual(['Init Wavetable', 'Modern']);
     for (const label of ['Position', 'Low-pass', 'Chorus', 'Reverb']) expect(state).toContain(`label="${label}"`);
   } finally { fresh.destroy(); }
+});
+
+// The init patch has a chorus and a reverb: a value one effect left in the slot must
+// not become the next one's (Distortion once opened with a chorus's cutoff as its feedback).
+test('an effect starts from its own values, whatever its slot held before', async () => {
+  const module = await loadModule(), id = i => juceHash(`fx1_p${i}`);
+  const flush = (plugin, id, value) => plugin.flush([{type: EVENT.PARAM_VALUE, time: 0, id, value: Math.fround(value)}]);
+  const select = (plugin, type) => flush(plugin, juceHash('fx1_type'), type / 31);
+  const values = plugin => Array.from({length: 12}, (_, i) => plugin.paramText(id(i), plugin.paramValue(id(i))));
+  for (let type = 1; type <= 31; type++) {
+    const clean = createPlugin(module, 48000), used = createPlugin(module, 48000);
+    try {
+      for (const plugin of [clean, used]) expect(plugin.loadPreset('/factory/patches_factory/Templates/Init Saw.fxp')).toBe(true);
+      select(used, type === 9 ? 11 : 9);
+      for (let i = 0; i < 12; i++) flush(used, id(i), i % 2);
+      select(used, 0);
+      select(clean, type);
+      select(used, type);
+      expect(values(used), clean.paramText(juceHash('fx1_type'), type / 31)).toEqual(values(clean));
+    } finally { clean.destroy(); used.destroy(); }
+  }
 });

@@ -306,13 +306,17 @@ void DistortionEffect::init_default_values()
     fxdata->p[dist_preeq_gain].val.f = 0.f;
     fxdata->p[dist_preeq_freq].val.f = 0.f;
     fxdata->p[dist_preeq_bw].val.f = 2.f;
+    fxdata->p[dist_preeq_highcut].val.f = 0.f;
     fxdata->p[dist_preeq_highcut].deactivated = false;
 
+    fxdata->p[dist_drive].val.f = 0.f;
+    fxdata->p[dist_feedback].val.f = 0.f;
     fxdata->p[dist_model].val.f = 0.f;
 
     fxdata->p[dist_posteq_gain].val.f = 0.f;
     fxdata->p[dist_posteq_freq].val.f = 0.f;
     fxdata->p[dist_posteq_bw].val.f = 2.f;
+    fxdata->p[dist_posteq_highcut].val.f = 0.f;
     fxdata->p[dist_posteq_highcut].deactivated = false;
 
     fxdata->p[dist_gain].val.f = 0.f;

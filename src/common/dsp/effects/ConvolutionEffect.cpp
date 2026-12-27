@@ -282,6 +282,7 @@ void ConvolutionEffect::init_default_values()
     fxdata->p[convolution_start].val.f = 0.f;
     fxdata->p[convolution_reverse].val.f = 0.f;
     fxdata->p[convolution_reverse].deactivated = true;
+    fxdata->p[convolution_tilt_center].val.f = 0.f;
     fxdata->p[convolution_tilt_center].deactivated = true;
     fxdata->p[convolution_tilt_slope].val.f = 0.f;
     fxdata->p[convolution_locut_freq].val.f = fxdata->p[convolution_locut_freq].val_min.f;

@@ -168,6 +168,7 @@ void CHOWEffect::init_default_values()
 {
     fxdata->p[chow_thresh].val.f = -24.f;
     fxdata->p[chow_ratio].val.f = 10.f;
+    fxdata->p[chow_flip].val.b = false;
 
     fxdata->p[chow_mix].val.f = 1.f;
 }
