@@ -8,8 +8,8 @@ endif()
 
 cmrc_add_resource_library(surge-wclap-resources
   NAMESPACE surge_wclap_resources
-  WHENCE ${CMAKE_SOURCE_DIR}/resources/data/patches_factory/Templates
-  "${CMAKE_SOURCE_DIR}/resources/data/patches_factory/Templates/Init Saw.fxp")
+  WHENCE ${CMAKE_SOURCE_DIR}/resources/data/patches_factory/Modern
+  "${CMAKE_SOURCE_DIR}/resources/data/patches_factory/Modern/Init Wavetable.fxp")
 
 add_executable(vector-wclap Entry.cpp Plugin.cpp Params.cpp Presets.cpp Random.cpp StateParts.cpp
   UserFiles.cpp Wasi.cpp)

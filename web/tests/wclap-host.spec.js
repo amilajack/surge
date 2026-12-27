@@ -83,7 +83,7 @@ test('the host opens the editor page from get_resource in a sandboxed, isolated 
   expect(await frame.evaluate(() => ({origin: self.origin, isolated: crossOriginIsolated, page: location.href,
     csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content}))).toEqual({
     origin: 'null', isolated: true, page: 'about:srcdoc', csp: expect.stringContaining("default-src 'none'")});
-  expect(await patchName(frame)).toBe('Init Saw');
+  expect(await patchName(frame)).toBe('Init Wavetable');
   // The page reached nothing but get_resource: no network request left the frame.
   expect(frameRequests).toEqual([]);
   // The editor asked for its size and the host resized the window to it.
@@ -141,7 +141,7 @@ test('a browser without WebGPU explains why the editor cannot open', async ({bro
 test('notes play through the DSP and the editor shows meters, voices and keys', async () => {
   const frame = await editor();
   await call('stats');
-  // Extend decay so the short Init Saw transient cannot finish before
+  // Extend decay so the note cannot finish before
   // the first frame on a busy test runner.
   const id = juceHash('a_env1_decay');
   const original = (await call('param', {id})).value;

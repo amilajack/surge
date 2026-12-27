@@ -41,7 +41,7 @@ test('connecting the scene outputs does not change the main output', async () =>
 });
 
 test('each scene output carries its scene, and only its scene', async () => {
-  // Init Saw plays scene A only: Scene B is silent and reports a constant output.
+  // The init patch plays scene A only: Scene B is silent and reports a constant output.
   const single = render(await engine(), {events: [note()]});
   expect(rms(single[1].left)).toBeGreaterThan(0.01);
   expect(rms(single[2].left) + rms(single[2].right)).toBe(0);

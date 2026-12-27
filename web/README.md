@@ -4,6 +4,16 @@ The browser migration preserves the C++ JUCE interface. There is no TypeScript
 replacement interface. The engine, processor, widgets, skins, and advanced
 editors remain the existing Surge sources.
 
+## Init patch and the Modern folder
+
+A new Vector opens with `Modern/Init Wavetable`: one saw from a basic-shapes
+wavetable, an open low-pass filter, and chorus and reverb at zero. Its first
+four macros are Position, Low-pass, Chorus and Reverb. Initialize Patch loads
+it too, unless the user picked a default of their own. `web/scripts/modern-patches.py`
+writes the eight patches in `resources/data/patches_factory/Modern` and the
+wavetables they carry. Parameter defaults and the other factory patches are
+Surge XT's.
+
 ## Embedded WCLAP editor performance requirements
 
 Vector requires WebGPU, cross-origin isolation and web workers. A sandboxed

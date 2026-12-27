@@ -241,10 +241,11 @@ class SurgeWclap final : public Surge::Web::EngineCore::Listener
         return guarded("Surge XT failed to start", [&] {
             makeEngine(48000.);
             params = &ParamTable::get(synth());
-            const auto patch = cmrc::surge_wclap_resources::get_filesystem().open("Init Saw.fxp");
-            if (!engine->loadPatchFile(patch.begin(), patch.size(), "Init Saw", "Templates"))
+            const auto patch =
+                cmrc::surge_wclap_resources::get_filesystem().open("Init Wavetable.fxp");
+            if (!engine->loadPatchFile(patch.begin(), patch.size(), "Init Wavetable", "Modern"))
                 throw std::runtime_error("The default patch did not load");
-            synth().storage.lastLoadedPatch = "/factory/patches_factory/Templates/Init Saw.fxp";
+            synth().storage.lastLoadedPatch = "/factory/patches_factory/Modern/Init Wavetable.fxp";
             synth().storage.getPatch().isDirty = false;
             reportedVoices = voiceCount();
         });

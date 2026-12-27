@@ -109,7 +109,7 @@ test('Hello is answered with a snapshot of the current patch', () => {
     const snapshot = take(host, T.Snapshot);
     expect(snapshot).not.toBeNull();
     expect(new DataView(snapshot.buffer).getUint32(4, true)).toBe(VERSION);
-    expect(metaName(snapshot.subarray(8))).toBe('Init Saw');
+    expect(metaName(snapshot.subarray(8))).toBe('Init Wavetable');
     expect(plugin.webviewReceive(frame(T.Hello, v => v.setUint32(4, 99, true), 4)), 'unknown protocol version').toBe(false);
   } finally { plugin.destroy(); }
 });
@@ -305,7 +305,8 @@ test('a page state the engine already holds changes only the editor view, withou
   const {plugin, host} = withPage();
   try {
     plugin.webviewReceive(hello());
-    const current = new TextDecoder('latin1').decode(plugin.saveState());
+    // Buffer's latin1 keeps every byte of the wavetables; TextDecoder's is windows-1252.
+    const current = Buffer.from(plugin.saveState()).toString('latin1');
     // The page's state: the same patch, another editor view and dirty flag.
     const edited = current.replace(/<editor current_scene="\d+"/, '<editor current_scene="1"');
     expect(edited).not.toBe(current);

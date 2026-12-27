@@ -114,11 +114,11 @@ test('WCLAP state bytes are the native engine state bytes', async () => {
     expect(plugin.loadState(new Uint8Array(fm2))).toBe(true);
     expect(Buffer.compare(Buffer.from(plugin.saveState()), fm2)).toBe(0);
     plugin.destroy();
-    // A new instance holds the native default patch; only the path the patch was
+    // A new instance holds the Modern init patch; only the path the patch was
     // loaded from (machine-specific) differs.
     const fresh = createPlugin(module, 48000);
     const strip = bytes => Buffer.from(bytes).toString('latin1').slice(8).replace(/<lastLoadedPath v="[^"]*" \/>/, '');
-    const native = save(path.join(data, 'patches_factory/Templates/Init Saw.fxp'));
+    const native = save(path.join(data, 'patches_factory/Modern/Init Wavetable.fxp'));
     expect(strip(fresh.saveState())).toBe(strip(native));
     fresh.destroy();
   } finally {

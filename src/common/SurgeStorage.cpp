@@ -594,12 +594,7 @@ SurgeStorage::SurgeStorage(const SurgeStorage::SurgeStorageConfig &config) : oth
     oscOutIP =
         Surge::Storage::getUserDefaultValue(this, Surge::Storage::OSCIPOut, DEFAULT_OSC_IPADDR_OUT);
 
-    initPatchName =
-        Surge::Storage::getUserDefaultValue(this, Surge::Storage::InitialPatchName, "Init Saw");
-    initPatchCategory = Surge::Storage::getUserDefaultValue(
-        this, Surge::Storage::InitialPatchCategory, "Templates");
-    initPatchCategoryType = Surge::Storage::getUserDefaultValue(
-        this, Surge::Storage::InitialPatchCategoryType, "Factory");
+    readInitPatchDefaults();
 
     try
     {
@@ -631,6 +626,23 @@ SurgeStorage::SurgeStorage(const SurgeStorage::SurgeStorageConfig &config) : oth
         reportError(e.what(), "Filesystem Error");
     }
     memoryPools = std::make_unique<Surge::Memory::SurgeMemoryPools>(this);
+}
+
+void SurgeStorage::useFactoryInitPatch(const std::string &name, const std::string &category)
+{
+    factoryInitPatchName = name;
+    factoryInitPatchCategory = category;
+    readInitPatchDefaults();
+}
+
+void SurgeStorage::readInitPatchDefaults()
+{
+    initPatchName = Surge::Storage::getUserDefaultValue(this, Surge::Storage::InitialPatchName,
+                                                        factoryInitPatchName);
+    initPatchCategory = Surge::Storage::getUserDefaultValue(
+        this, Surge::Storage::InitialPatchCategory, factoryInitPatchCategory);
+    initPatchCategoryType = Surge::Storage::getUserDefaultValue(
+        this, Surge::Storage::InitialPatchCategoryType, "Factory");
 }
 
 void SurgeStorage::initializeUserDataPaths()

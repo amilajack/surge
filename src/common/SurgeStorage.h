@@ -1639,6 +1639,10 @@ class alignas(16) SurgeStorage
 
     std::string initPatchName{"Init Saw"}, initPatchCategory{"Templates"},
         initPatchCategoryType{"Factory"};
+    // The factory patch that stands for "init" until the user picks a default of their own.
+    std::string factoryInitPatchName{"Init Saw"}, factoryInitPatchCategory{"Templates"};
+    void useFactoryInitPatch(const std::string &name, const std::string &category);
+    void readInitPatchDefaults();
 
     static constexpr int tuning_table_size = 512;
     float table_pitch alignas(16)[tuning_table_size];

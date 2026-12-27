@@ -43,7 +43,7 @@ test('the provider declares Vector patches in the bundle, and indexes every fact
     // No user folder: only the factory location, inside the bundle path the host gave.
     expect(discovery.locations).toEqual([{flags: FACTORY, name: 'Vector Factory Presets', kind: 0, location: '/factory/patches_factory'}]);
     const all = files(factory);
-    expect(all.length).toBe(641);
+    expect(all.length).toBe(649);
     for (const file of all) {
       const result = discovery.metadata(location(file));
       expect(result.ok, file).toBe(true);
@@ -149,4 +149,25 @@ test('a patch the editor loads from the factory library is reported to the host 
     expect(plugin.webviewReceive(message)).toBe(true);
     expect(loaded).toEqual([{kind: 0, location: '/factory/patches_factory/Pads/Pad 1.fxp', key: null}]);
   } finally { source.destroy(); plugin.destroy(); }
+});
+
+test('the Modern folder holds eight patches with four named, assigned macros each, and a new plug-in opens with its init', async () => {
+  const xml = bytes => { const b = Buffer.from(bytes); return b.subarray(92, 92 + b.readUInt32LE(64)).toString('utf8'); };
+  const modern = path.join(factory, 'Modern');
+  expect(fs.readdirSync(modern).sort()).toEqual(['Future Chords.fxp', 'Growl Bass.fxp', 'Init Wavetable.fxp', 'Pluck.fxp',
+    'Reese Bass.fxp', 'Sub.fxp', 'Supersaw.fxp', 'Wavetable Pad.fxp']);
+  for (const file of files(modern)) {
+    const patch = xml(fs.readFileSync(file)), macros = patch.slice(patch.indexOf('<customcontroller>'));
+    for (let i = 0; i < 4; i++) {
+      expect(macros, file).toMatch(new RegExp(`<entry i="${i}" bipolar="0" v="0\\.0+" label="[A-Z][^"]+"`));
+      // Macro 1 is modulation source 7 (ms_ctrl1, src/common/ModulationSource.h).
+      expect(patch, `${file} macro ${i + 1}`).toContain(`<modrouting source="${7 + i}"`);
+    }
+  }
+  const fresh = createPlugin(await loadModule(), 48000);
+  try {
+    const state = Buffer.from(fresh.saveState()).toString('latin1');
+    expect(/<meta name="([^"]*)" category="([^"]*)"/.exec(state).slice(1)).toEqual(['Init Wavetable', 'Modern']);
+    for (const label of ['Position', 'Low-pass', 'Chorus', 'Reverb']) expect(state).toContain(`label="${label}"`);
+  } finally { fresh.destroy(); }
 });

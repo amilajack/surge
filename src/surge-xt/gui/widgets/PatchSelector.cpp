@@ -701,12 +701,7 @@ void PatchSelector::showClassicMenu(bool single_category, bool userOnly)
                 storage, Surge::Storage::InitialPatchCategoryType,
                 storage->patch_category[current_category].isFactory ? "Factory" : "User");
 
-            storage->initPatchName = Surge::Storage::getUserDefaultValue(
-                storage, Surge::Storage::InitialPatchName, "Init Saw");
-            storage->initPatchCategory = Surge::Storage::getUserDefaultValue(
-                storage, Surge::Storage::InitialPatchCategory, "Templates");
-            storage->initPatchCategoryType = Surge::Storage::getUserDefaultValue(
-                storage, Surge::Storage::InitialPatchCategoryType, "Factory");
+            storage->readInitPatchDefaults();
         });
 
     contextMenu.addSeparator();

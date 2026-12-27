@@ -1035,12 +1035,7 @@ juce::PopupMenu SurgeGUIEditor::makePatchDefaultsMenu(const juce::Point<int> &wh
                     &(this->synth->storage), Surge::Storage::InitialPatchCategoryType,
                     catIsFactory ? std::string("Factory") : std::string("User"));
 
-                this->synth->storage.initPatchName = Surge::Storage::getUserDefaultValue(
-                    &(this->synth->storage), Surge::Storage::InitialPatchName, "Init Saw");
-                this->synth->storage.initPatchCategory = Surge::Storage::getUserDefaultValue(
-                    &(this->synth->storage), Surge::Storage::InitialPatchCategory, "Templates");
-                this->synth->storage.initPatchCategoryType = Surge::Storage::getUserDefaultValue(
-                    &(this->synth->storage), Surge::Storage::InitialPatchCategoryType, "Factory");
+                this->synth->storage.readInitPatchDefaults();
             });
     }
 

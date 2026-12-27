@@ -46,6 +46,8 @@ class Bridge final : public juce::AudioProcessorParameter::Listener,
   public:
     Bridge(SurgeSynthProcessor &p, SurgeSynthEditor &e) : processor(p), editor(e)
     {
+        // Initialize Patch loads what a new instance opens with (surge-wclap/Plugin.cpp).
+        synth().storage.useFactoryInitPatch("Init Wavetable", "Modern");
         for (auto *parameter : processor.getParameters())
         {
             auto *withId = dynamic_cast<juce::AudioProcessorParameterWithID *>(parameter);
