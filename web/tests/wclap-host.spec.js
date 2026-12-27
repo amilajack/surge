@@ -161,7 +161,11 @@ test('the loading cover lifts on a painted editor', async ({browser}) => {
 
 test('the matrix shows routed depths and leaves unrouted cells blank', async () => {
   const frame = await editor();
-  await frame.getByRole('button', {name: 'Matrix', exact: true}).dispatchEvent('click');
+  // The initial patch can rebuild the panel, which drops a click.
+  await expect(async () => {
+    await frame.getByRole('button', {name: 'Matrix', exact: true}).dispatchEvent('click');
+    await expect(frame.getByRole('button', {name: 'Routing list', exact: true})).toBeAttached({timeout: 1500});
+  }).toPass({timeout: 15000});
   const mint = pixels => pixels.filter(([r, g, b]) => g > 180 && b > 160 && r < 140).length;
   // Row 8 is macro 2, which the first patch routes to the filter 1 cutoff in column 1.
   await expect.poll(async () => mint(await region(191, 330, 97, 14)), {timeout: 30000}).toBeGreaterThan(20);
@@ -172,8 +176,12 @@ test('the matrix shows routed depths and leaves unrouted cells blank', async () 
 test('the classic controls fill the window, stay open across a rebuild, and lead back', async () => {
   const frame = await editor();
   const back = frame.getByRole('button', {name: 'Vector', exact: true});
-  await frame.getByRole('button', {name: 'More', exact: true}).dispatchEvent('click');
-  await expect(back).toHaveCount(1);
+  // Leaving the matrix can still be rebuilding the panel, which drops a click.
+  await expect(async () => {
+    if (!(await back.count()))
+      await frame.getByRole('button', {name: 'More', exact: true}).dispatchEvent('click');
+    await expect(back).toHaveCount(1, {timeout: 1500});
+  }).toPass({timeout: 15000});
   // The classic effect column is light. Unscaled, this area was empty panel.
   const light = async () => {
     const pixels = await region(1200, 600, 60, 160);
