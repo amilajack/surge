@@ -137,6 +137,19 @@
         <color id="tuningeditor.scala.ratio" value="vector.mod"/>
         <color id="tuningeditor.radial.knob.thumb" value="vector.mod"/>
         <color id="tuningeditor.scala.cents" value="#A9BCFF"/>
+        <color id="multiswitch.background" value="vector.rail"/>
+        <color id="multiswitch.border" value="vector.border"/>
+        <color id="multiswitch.separator" value="vector.border"/>
+        <color id="multiswitch.text.deactivated" value="vector.muted"/>
+        <color id="multiswitch.text" value="vector.ink"/>
+        <color id="multiswitch.on.text" value="vector.base"/>
+        <color id="multiswitch.hover.text" value="vector.accent"/>
+        <color id="multiswitch.hover.fill" value="vector.raised"/>
+        <color id="multiswitch.on.fill" value="vector.accent"/>
+        <color id="multiswitch.hoveron.fill" value="vector.accent"/>
+        <color id="multiswitch.hoveron.text" value="vector.base"/>
+        <color id="tuningeditor.radial.tonelabel.played" value="vector.accent"/>
+        <color id="tuningeditor.radial.knob.fill.hover" value="vector.raised"/>
         <color id="tuningeditor.scala.comment" value="vector.muted"/>
     </globals>
 

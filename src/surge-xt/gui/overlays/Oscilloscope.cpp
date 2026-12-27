@@ -928,6 +928,9 @@ Oscilloscope::WaveformParameters::WaveformParameters(SurgeGUIEditor *e, SurgeSto
     trigger_speed_.setLabel("Trigger Frequency");
     trigger_level_.setLabel("Trigger Level");
     trigger_limit_.setLabel("Retrigger Threshold");
+    // The panel is dark: use the light label and tray.
+    time_window_.setIsLightStyle(true);
+    amp_window_.setIsLightStyle(true);
     time_window_.setLabel("Time Scaling");
     amp_window_.setLabel("Amplitude Scaling");
     keytrack_cycles_.setLabel("Cycles");

@@ -8,14 +8,56 @@ namespace VectorUI
 inline const juce::Colour black{0xff0c0c0d}, panel{0xff262627}, rail{0xff19191a}, ink{0xffd4d4d7},
     muted{0xffa3a3ac}, yellow{0xffffc900}, mint{0xff5eead4};
 
+// The browser build has no system fonts, so every text uses the embedded face.
+inline juce::Font inter()
+{
+    static auto face = juce::Typeface::createSystemTypefaceFor(SurgeXTBinary::Inter_ttf,
+                                                               SurgeXTBinary::Inter_ttfSize);
+    return juce::Font(juce::FontOptions(face)).withHeight(13.8f);
+}
+
 inline void text(juce::Graphics &g, juce::Rectangle<int> r, const juce::String &str,
                  juce::Colour colour = ink, int align = juce::Justification::centred)
 {
     g.setColour(colour);
-    static auto inter = juce::Typeface::createSystemTypefaceFor(SurgeXTBinary::Inter_ttf,
-                                                                SurgeXTBinary::Inter_ttfSize);
-    g.setFont(juce::Font(juce::FontOptions(inter)).withHeight(13.8f));
+    g.setFont(inter());
     g.drawFittedText(str, r.reduced(2, 0), align, 1, .8f);
+}
+
+inline int textWidth(const juce::String &str)
+{
+    return juce::roundToInt(std::ceil(juce::GlyphArrangement::getStringWidth(inter(), str)));
+}
+
+// The engine formats every value for a wide info window. Dials and quick-edit
+// cells are 75 to 180 units wide, so shorten the unit and drop digits that
+// carry no information. The status line keeps the full value.
+inline juce::String compactValue(juce::String s)
+{
+    s = s.replace(" semitones", " st")
+            .replace(" semitone", " st")
+            .replace(" cents", " ct")
+            .replace(" voices", " v")
+            .replace(" voice", " v");
+    s = s.replace("0.00 % (Center)", "Center").replace("0 % (Center)", "Center");
+    const auto number = s.upToFirstOccurrenceOf(" ", false, false);
+    const auto unit = s.fromFirstOccurrenceOf(" ", true, false);
+    if (number.isEmpty() || !number.containsOnly("+-.0123456789") || !number.containsChar('.'))
+        return s;
+    const double v = number.getDoubleValue();
+    if (unit == " Hz" && std::abs(v) >= 1000)
+        return juce::String(v / 1000, 1) + " kHz";
+    if (unit != " Hz" && unit != " dB" && unit != " %" && unit != " st" && unit != " ct")
+        return s;
+    if (v == 0)
+        return "0" + unit;
+    // Slow rates and small offsets need their second decimal.
+    if (std::abs(v) < 1)
+        return s;
+    auto text = juce::String(v, 1);
+    if (text.endsWith(".0"))
+        text = text.dropLastCharacters(2);
+    return (number.startsWithChar('+') ? "+" : "") + text + unit;
 }
 
 // Use the same embedded typeface as the dials in worker and desktop builds.
@@ -25,6 +67,11 @@ class Button final : public juce::TextButton
     using juce::TextButton::TextButton;
     int shape{-1};
     bool hideWhenIdle{};
+    // A page tab carries an indicator dot above its name.
+    bool tab{};
+    // A list row: name at the left, optional quiet detail at the right.
+    bool row{};
+    juce::String detail, slot;
 
     void paintButton(juce::Graphics &g, bool over, bool pressed) override
     {
@@ -35,7 +82,7 @@ class Button final : public juce::TextButton
             return;
         auto r = getLocalBounds();
         auto fg = findColour(textColourOffId);
-        if (getY() < 10 && getX() >= 108 && getRight() <= 394)
+        if (tab)
         {
             g.setColour(bg == yellow ? black : muted);
             g.fillEllipse(getWidth() * .5f - 2.5f, 6.f, 5.f, 5.f);
@@ -109,6 +156,17 @@ class Button final : public juce::TextButton
             g.drawRect(x - 5, y - 5, 11, 11);
             g.fillRect(x - 3, y - 5, 6, 4);
             g.drawRect(x - 3, y + 1, 7, 5);
+        }
+        else if (row)
+        {
+            r.reduce(5, 0);
+            if (slot.isNotEmpty())
+                VectorUI::text(g, r.removeFromLeft(28), slot, muted,
+                               juce::Justification::centredLeft);
+            if (detail.isNotEmpty())
+                VectorUI::text(g, r.removeFromRight(textWidth(detail) + 4), detail,
+                               bg == yellow ? black : muted, juce::Justification::centredRight);
+            VectorUI::text(g, r, getButtonText(), fg, juce::Justification::centredLeft);
         }
         else
             VectorUI::text(g, r, getButtonText(), fg);
@@ -233,7 +291,7 @@ class Control final : public juce::Component,
                 owner.listener.controlModifierClicked(&owner, e.mods, false);
                 return;
             }
-            if (owner.parameter.valtype == vt_bool && getHeight() < 45)
+            if (owner.parameter.valtype == vt_bool)
             {
                 assigning = true;
                 setValue(getValue() < .5 ? 1. : 0., juce::sendNotificationSync);
@@ -249,16 +307,7 @@ class Control final : public juce::Component,
         void paint(juce::Graphics &g) override
         {
             auto bounds = getLocalBounds();
-            auto display = juce::String(owner.parameter.get_display())
-                               .replace(" semitones", " st")
-                               .replace(" semitone", " st")
-                               .replace(" cents", " ct")
-                               .replace(" voices", " v")
-                               .replace(" voice", " v");
-            display =
-                display.replace("0.00 % (Center)", "Center").replace("0 % (Center)", "Center");
-            if (display.startsWith("0.00 "))
-                display = "0 " + display.substring(5);
+            const auto display = compactValue(owner.parameter.get_display());
 
             if (hasKeyboardFocus(true))
             {
@@ -283,7 +332,8 @@ class Control final : public juce::Component,
                     g.setColour(muted);
                     g.drawLine(arrow.x - 4, arrow.y - 2, arrow.x, arrow.y + 2, 1.4f);
                     g.drawLine(arrow.x, arrow.y + 2, arrow.x + 4, arrow.y - 2, 1.4f);
-                    text(g, bounds, display, ink, juce::Justification::centredLeft);
+                    text(g, bounds.withTrimmedLeft(4), display, ink,
+                         juce::Justification::centredLeft);
                     return;
                 }
                 if (bounds.getWidth() <= 49)
@@ -291,20 +341,41 @@ class Control final : public juce::Component,
                     text(g, bounds, display, yellow);
                     return;
                 }
-                auto labelWidth = owner.caption.length() <= 2 ? 17 : bounds.getWidth() * 43 / 100;
-                text(g, bounds.removeFromLeft(labelWidth), owner.caption, muted);
-                text(g, bounds, display, yellow);
+                // Name at the left, value at the right. The value never yields
+                // space to the name.
+                bounds.reduce(bounds.getWidth() < 90 ? 2 : 5, 0);
+                const int valueWidth =
+                    std::min(textWidth(display) + 5,
+                             std::max(bounds.getWidth() * 57 / 100,
+                                      bounds.getWidth() - textWidth(owner.caption) - 5));
+                text(g, bounds.removeFromRight(valueWidth), display, yellow,
+                     juce::Justification::centredRight);
+                text(g, bounds, owner.caption, muted, juce::Justification::centredLeft);
                 return;
             }
             auto label = bounds.removeFromTop(16);
             if (owner.routes.count)
             {
-                auto badge = label.removeFromRight(14);
+                // Keep the route count beside its name on wide dials.
+                const int half = std::min(textWidth(owner.caption) / 2 + 17, label.getWidth() / 2);
+                auto badge = label.withX(label.getCentreX() + half - 14).withWidth(14);
+                if (half == label.getWidth() / 2)
+                    label.removeFromRight(14);
                 g.setColour(mint);
                 g.fillEllipse(badge.getCentreX() - 6.f, 2.f, 12.f, 12.f);
                 text(g, badge, juce::String(owner.routes.count), black);
             }
             text(g, label, owner.caption, muted);
+            if (owner.parameter.valtype == vt_bool)
+            {
+                const bool on = (getValue() >= .5) != owner.inverted;
+                bounds.removeFromBottom(17);
+                auto box = bounds.withSizeKeepingCentre(std::min(56, bounds.getWidth() - 8), 24);
+                g.setColour(on ? yellow : black);
+                g.fillRect(box);
+                text(g, box, on ? "On" : "Off", on ? black : ink);
+                return;
+            }
             text(g, bounds.removeFromBottom(17), display);
             const auto mid = bounds.getCentre().toFloat();
             const float radius = std::min(12.5f, .42f * bounds.getHeight());
@@ -326,6 +397,8 @@ class Control final : public juce::Component,
     Surge::GUI::IComponentTagValue::Listener &listener;
     Parameter &parameter;
     juce::String caption;
+    // "OSC 1 Off: Off" is a double negative. Show whether the source is on.
+    bool inverted{};
     std::function<void(Parameter &)> describe;
     Reach routes;
     bool editing{false};
@@ -338,7 +411,9 @@ class Control final : public juce::Component,
         : listener(l), parameter(p), caption(label.isEmpty() ? juce::String(p.get_name()) : label),
           describe(std::move(hover))
     {
-        caption = caption.replace("Skew Vertical", "Skew V")
+        caption = caption.replace("Waveshaper Drive", "Drive")
+                      .replace("Play Mode", "Mode")
+                      .replace("Skew Vertical", "Skew V")
                       .replace("Skew Horizontal", "Skew H")
                       .replace("Waveshaper", "Shaper")
                       .replace("Unison Detune", "Detune")
@@ -347,12 +422,16 @@ class Control final : public juce::Component,
                       .replace("Filter Balance", "Balance")
                       .replace("Osc Drift", "Drift")
                       .replace("Velocity > Volume", "Vel gain")
-                      .replace("Waveshaper Drive", "Drive")
                       .replace("FEG Mod Amount", "Env depth")
                       .replace("Start Phase", "Phase")
                       .replace("Attack Shape", "Attack")
                       .replace("Decay Shape", "Decay")
                       .replace("Release Shape", "Release");
+        if (p.valtype == vt_bool && caption.endsWith(" Off"))
+        {
+            caption = caption.dropLastCharacters(4);
+            inverted = true;
+        }
         dial.setTitle(p.get_full_name());
         dial.setWantsKeyboardFocus(true);
         dial.setName(p.get_full_name());

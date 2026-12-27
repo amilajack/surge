@@ -148,6 +148,7 @@ class EffectPlot
         }
         return true;
     }
+    bool empty() const { return paths[0].isEmpty(); }
     // A cycle in the delay and phaser plots spans six and two seconds respectively.
     float sweepSeconds() const
     {

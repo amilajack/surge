@@ -39,6 +39,7 @@
 #include "SurgeXTBinary.h"
 #include "StringOscillator.h"
 #include "AliasOscillator.h"
+#include "VectorControl.h"
 #include "widgets/MenuCustomComponents.h"
 #include "AccessibleHelpers.h"
 #include "UserDefaults.h"
@@ -220,15 +221,15 @@ void OscillatorWaveformDisplay::paint(juce::Graphics &g)
         osc = nullptr;
 
         auto yMargin = 2 * usesWT;
-        auto h = getHeight() - usesWT * wtbheight - 2 * yMargin;
+        auto h = getHeight() - usesWT * (wtbheight + covered) - 2 * yMargin;
         auto xMargin = 2;
         auto w = getWidth() - 2 * xMargin;
         auto downScale = 0.235;
         auto tf = juce::AffineTransform()
                       .scaled(w, -(1 - downScale) * h / 2)
-                      .translated(xMargin, h / 2 + yMargin);
+                      .translated(xMargin, h / 2 + yMargin + usesWT * covered);
 
-        if (getTitle().endsWith(" waveform"))
+        if (flat)
         {
             g.fillAll(juce::Colour(0xff0c0c0d));
             auto fill = wavePath;
@@ -318,16 +319,27 @@ void OscillatorWaveformDisplay::paint(juce::Graphics &g)
         auto fgframeHov = skin->getColor(Colors::Osc::Filename::FrameHover);
         auto fgtextHov = skin->getColor(Colors::Osc::Filename::TextHover);
 
+        if (flat)
+        {
+            fgcol = fgframe = VectorUI::rail;
+            fgtext = VectorUI::ink;
+            fgcolHov = fgframeHov = VectorUI::rail.brighter(.12f);
+            fgtextHov = VectorUI::yellow;
+        }
+
         auto wtr = getLocalBounds().withTop(getHeight() - wtbheight).withTrimmedBottom(1).toFloat();
 
-        g.setColour(juce::Colours::orange);
-        g.fillRect(wtr);
+        if (!flat)
+        {
+            g.setColour(juce::Colours::orange);
+            g.fillRect(wtr);
+        }
 
         leftJog = wtr.withRight(wtbheight);
         rightJog = wtr.withLeft(wtr.getWidth() - wtbheight);
         waveTableName = wtr.withTrimmedLeft(wtbheight).withTrimmedRight(wtbheight);
 
-        float triO = 2;
+        float triO = flat ? 6 : 2;
 
         g.setColour(isJogLHovered ? fgcolHov : fgcol);
         g.fillRect(leftJog);
@@ -363,8 +375,16 @@ void OscillatorWaveformDisplay::paint(juce::Graphics &g)
         auto wtn = storage->getCurrentWavetableName(oscdata);
 
         g.setColour(isWtNameHovered ? fgtextHov : fgtext);
-        g.setFont(skin->fontManager->getLatoAtSize(9));
-        g.drawText(juce::String(wtn), waveTableName, juce::Justification::centred);
+        if (flat)
+        {
+            VectorUI::text(g, waveTableName.toNearestInt(), juce::String(wtn),
+                           isWtNameHovered ? fgtextHov : fgtext);
+        }
+        else
+        {
+            g.setFont(skin->fontManager->getLatoAtSize(9));
+            g.drawText(juce::String(wtn), waveTableName, juce::Justification::centred);
+        }
     }
 
     if (supportsCustomEditor())

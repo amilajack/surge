@@ -597,10 +597,21 @@ void SurgeGUIEditor::forceLFODisplayRebuild() { lfoDisplay->repaint(); }
 
 void SurgeGUIEditor::showVectorControls(bool show)
 {
+    showsClassic = !show;
+    layoutFrame();
     vectorPanel->setVisible(show);
-    returnToVector.setVisible(!show);
+    returnToVector->setVisible(!show);
     if (show)
         vectorPanel->reset();
+}
+
+void SurgeGUIEditor::layoutFrame()
+{
+    // Fill the window in both views: overlays and menus lay out in the frame.
+    float view = showsClassic ? classicScale : 1.f;
+    frame->setSize(juce::roundToInt(BASE_WINDOW_SIZE_X / view),
+                   juce::roundToInt(BASE_WINDOW_SIZE_Y / view));
+    frame->setTransform(juce::AffineTransform::scale(zoomFactor * .01f * view));
 }
 
 void SurgeGUIEditor::idle()
@@ -2525,14 +2536,20 @@ void SurgeGUIEditor::openOrRecreateEditor()
     if (!vectorPanel)
     {
         vectorPanel = std::make_unique<VectorUI::Panel>(*this, *synth);
-        returnToVector.onClick = [this] { showVectorControls(true); };
-        returnToVector.setBounds(930, 10, 90, 32);
-        frame->addChildComponent(returnToVector);
+        returnToVector = std::make_unique<VectorUI::Button>("Vector");
+        returnToVector->setTooltip("Back to Vector");
+        returnToVector->setColour(juce::TextButton::buttonColourId, VectorUI::yellow);
+        returnToVector->setColour(juce::TextButton::textColourOffId, VectorUI::black);
+        returnToVector->onClick = [this] { showVectorControls(true); };
+        // Below the classic panel, which leaves the window's lower edge free.
+        returnToVector->setBounds(12, 580, 90, 26);
+        frame->addChildComponent(*returnToVector);
     }
     vectorPanel->setBounds(0, 0, BASE_WINDOW_SIZE_X, BASE_WINDOW_SIZE_Y);
     frame->addAndMakeVisible(*vectorPanel);
     vectorPanel->toFront(false);
-    showVectorControls(true);
+    // A rebuild keeps the view the user chose.
+    showVectorControls(!showsClassic);
 
     // Finally make sure the Z-order fronting for our overlays is still OK
     std::vector<juce::Component *> frontthese;
@@ -3769,7 +3786,7 @@ void SurgeGUIEditor::setZoomFactor(float zf, bool resizeWindow)
 
     if (frame)
     {
-        frame->setTransform(juce::AffineTransform().scaled(zff));
+        layoutFrame();
     }
 
     if (oscWaveform)
@@ -3964,10 +3981,6 @@ void SurgeGUIEditor::reloadFromSkin()
 
     wsx = BASE_WINDOW_SIZE_X;
     wsy = BASE_WINDOW_SIZE_Y;
-
-    float sf = 1;
-
-    frame->setSize(wsx * sf, wsy * sf);
 
     {
         auto rg = SurgeSynthEditor::BlockRezoom(juceEditor);
@@ -7326,7 +7339,7 @@ void SurgeGUIEditor::resetComponentTracking()
 
     std::function<void(juce::Component * comp)> rec;
     rec = [this, &rec](juce::Component *comp) {
-        if (comp == vectorPanel.get() || comp == &returnToVector)
+        if (comp == vectorPanel.get() || comp == returnToVector.get())
             return;
         bool track = true;
         bool recurse = true;

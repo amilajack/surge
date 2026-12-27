@@ -23,6 +23,68 @@ class Panel final : public juce::Component
     bool sustain{};
     Sources sources;
     LiveState live{};
+    double liveTime{}, meterTime{}, readoutTime{};
+    std::array<float, 2> meters{};
+    float heldPeak{}, heldRms{};
+    std::array<juce::String, 3> readouts{"0", "-inf dB", "-inf dB"};
+    bool sounding{};
+
+    // The voice whose modulation the plots follow. Match vector-motion.js:
+    // prefer a held note to a more recent release tail.
+    const Voice *followed() const
+    {
+        const Voice *best = nullptr;
+        for (unsigned j = 0; j < live.frame.count; ++j)
+        {
+            const auto &v = live.voices[j];
+            if (v.scene == editor.current_scene &&
+                (!best || v.gate > best->gate || (v.gate == best->gate && v.id > best->id)))
+                best = &v;
+        }
+        return best;
+    }
+    static float meterLevel(float gain)
+    {
+        return juce::jlimit(0.f, 1.f, 1.f + juce::Decibels::gainToDecibels(gain) / 60.f);
+    }
+    // Bars rise at once and fall 26 dB per second. Numbers change ten times a
+    // second and show the highest level since the last change.
+    void updateMeters(double now)
+    {
+        const float fall = float(std::min(100., now - meterTime)) * (26.f / 60.f / 1000.f);
+        meterTime = now;
+        for (int i = 0; i < 2; ++i)
+        {
+            const float next = std::max(meterLevel(live.frame.peak[i]), meters[i] - fall);
+            if (int(28 * next) != int(28 * meters[i]))
+                repaint(1365, 0, 44, 44);
+            meters[i] = next;
+        }
+        heldPeak = std::max({heldPeak, live.frame.peak[0], live.frame.peak[1]});
+        heldRms = std::max({heldRms, live.frame.rms[0], live.frame.rms[1]});
+        if (now - readoutTime < 100)
+            return;
+        readoutTime = now;
+        const bool playing = heldPeak > 1e-5f;
+        if (sounding != playing)
+        {
+            sounding = playing;
+            if (page == 1)
+                repaint(736, 705, 680, 19);
+        }
+        auto level = [](float gain) {
+            return gain > 1e-5f ? juce::String(juce::Decibels::gainToDecibels(gain), 1) + " dB"
+                                : juce::String("-inf dB");
+        };
+        std::array<juce::String, 3> next{juce::String(int(live.frame.count)), level(heldRms),
+                                         level(heldPeak)};
+        heldPeak = heldRms = 0;
+        if (next != readouts)
+        {
+            readouts = std::move(next);
+            repaint(980, 902, 460, 22);
+        }
+    }
     static inline const LiveState silent{};
     std::vector<std::unique_ptr<Control>> controls;
     std::vector<std::unique_ptr<juce::TextButton>> buttons;
@@ -118,7 +180,7 @@ class Panel final : public juce::Component
             control({x + 159, 286, 144, 22}, o.p[6]);
             for (int k = 0; k < n_osc_params; ++k)
                 control({x + k % 4 * 75, 309 + k / 4 * 67, 75, 67}, o.p[k]);
-            control({x + 225, 376, 78, 67}, *levels[i], "Level");
+            control({x + 225, 376, 75, 67}, *levels[i], "Level");
         }
         auto &f = s.filterunit[filter];
         section({1098, 46, 342, 398}, "");
@@ -231,10 +293,12 @@ class Panel final : public juce::Component
         control({657, 670, 177, 22}, m.rate, "RATE");
         control({834, 670, 130, 22}, m.start_phase, "PHASE");
         control({964, 670, 134, 22}, m.attack, "EG ATT");
-        row({546, 695, 390, 78}, {&m.rate, &m.start_phase, &m.deform, &m.magnitude});
-        row({936, 695, 162, 34}, {&m.delay, &m.attack});
-        row({936, 729, 162, 34}, {&m.hold, &m.decay});
-        row({936, 763, 162, 34}, {&m.sustain, &m.release});
+        row({546, 695, 390, 67}, {&m.rate, &m.start_phase, &m.deform, &m.magnitude});
+        // Six envelope times share two narrow columns.
+        Parameter *stages[]{&m.delay, &m.attack, &m.hold, &m.decay, &m.sustain, &m.release};
+        const char *stageNames[]{"Del", "Att", "Hold", "Dec", "Sus", "Rel"};
+        for (int j = 0; j < 6; ++j)
+            control({936 + j % 2 * 81, 695 + j / 2 * 34, 81, 34}, *stages[j], stageNames[j]);
         section({1098, 444, 342, 118}, "TARGETS");
         button({1328, 444, 112, 24}, "Matrix  >", [this] {
             page = 3;
@@ -260,12 +324,13 @@ class Panel final : public juce::Component
             {&s.level_ring_23, &s.route_ring_23, &s.mute_ring_23, &s.solo_ring_23},
             {&s.level_noise, &s.route_noise, &s.mute_noise, &s.solo_noise}};
         const char *names[]{"OSC 1", "OSC 2", "OSC 3", "RING 1 x 2", "RING 2 x 3", "NOISE"};
+        const char *roles[]{"Level", "Route", "Mute", "Solo"};
         for (int i = 0; i < 6; ++i)
         {
             int x = i * 240;
             section({x, 46, 240, 410}, names[i]);
             for (int j = 0; j < 4; ++j)
-                control({x + 25, 181 + j * 68, 190, 66}, *inputs[i][j]);
+                control({x + 25, 181 + j * 68, 190, 66}, *inputs[i][j], roles[j]);
         }
         section({0, 456, 720, 344}, "FILTER PATH");
         row({10, 710, 700, 78}, {&s.fmInput[0], &s.fmInput[1], &s.oscillatorOff[0],
@@ -301,16 +366,19 @@ class Panel final : public juce::Component
             {
                 int i = j * 4 + k;
                 auto &slot = patch.fx[order[i]];
-                auto name = juce::String(prefix[j]) + juce::String(k + 1) + "    " +
-                            (slot.type.val.i == fxt_off ? juce::String("Empty")
-                                                        : juce::String(slot.type.get_display()));
+                auto id = juce::String(prefix[j]) + juce::String(k + 1);
+                auto name = slot.type.val.i == fxt_off ? juce::String("Empty")
+                                                       : juce::String(slot.type.get_display());
                 auto b = button({1, 203 + j * 116 + k * 23, 230, 23}, name, [this, i] {
                     rack = i;
                     pending = true;
                 });
+                b->setTitle(id + "  " + name);
+                static_cast<Button *>(b)->slot = id;
                 b->setColour(juce::TextButton::buttonColourId,
                              rack == i ? juce::Colour(0xff334155) : panel);
                 b->setColour(juce::TextButton::textColourOffId, slot.type.val.i ? ink : muted);
+                static_cast<Button *>(b)->row = true;
             }
         }
         auto &scene = patch.scene[editor.current_scene];
@@ -322,9 +390,11 @@ class Panel final : public juce::Component
         {
             int index = visibleSlots[i], y = 46 + i * 120;
             auto &slot = patch.fx[order[index]];
-            section({232, y, 1208, 120}, juce::String(prefix[index / 4]) +
-                                             juce::String(index % 4 + 1) + "   " +
-                                             juce::String(slot.type.get_display()).toUpperCase());
+            section({232, y, 1208, 120},
+                    juce::String(prefix[index / 4]) + juce::String(index % 4 + 1) + "   " +
+                        (slot.type.val.i == fxt_off
+                             ? juce::String("EMPTY")
+                             : juce::String(slot.type.get_display()).toUpperCase()));
             control({233, y + 36, 168, 30}, slot.type, "Effect");
             if (slot.type.val.i == fxt_distortion || slot.type.val.i == fxt_conditioner)
                 control({233, y + 77, 168, 27}, patch.effectMix[order[index]], "Mix");
@@ -334,12 +404,16 @@ class Panel final : public juce::Component
             for (int k = 0; k < n_fx_params; ++k)
                 count += slot.p[k].ctrltype != ct_none;
             int col = 0;
+            // Parameters use the plot column when the effect has no plot.
+            if (plots[i].update(engine.storage, slot))
+                ++geometry;
+            const int left = plots[i].empty() ? 402 : 634, width = 1440 - left;
             for (int k = 0; k < n_fx_params; ++k)
             {
                 if (slot.p[k].ctrltype == ct_none)
                     continue;
-                int x = 634 + col * 806 / count;
-                control({x, y + 25, 634 + (col + 1) * 806 / count - x, 89}, slot.p[k]);
+                int x = left + col * width / count;
+                control({x, y + 25, left + (col + 1) * width / count - x, 89}, slot.p[k]);
                 ++col;
             }
         }
@@ -439,8 +513,46 @@ class Panel final : public juce::Component
     {
         juce::Path path;
         std::vector<float> parameters;
+        // Cycle phase at the left edge of an LFO plot.
+        float phase{};
+        // The LFO's own envelope shapes the first cycles only.
+        bool shaped{};
     };
     std::array<Curve, 4> curves;
+    // Each filter's response with its cutoff at mid-plot. The motion layer
+    // slides this one, which has a slope to show on both sides of the cutoff.
+    std::array<Curve, 2> responses;
+    static constexpr float midCutoff = 6.2766f; // 632 Hz
+    static std::vector<juce::Point<float>> plotResponse(const std::vector<float> &params,
+                                                        float cutoff, juce::Path &path)
+    {
+        std::vector<juce::Point<float>> response;
+        path.clear();
+        if (params[0] == 0)
+            return response;
+        sst::filters::FilterPlotter plotter(12);
+        sst::filters::FilterPlotParameters settings;
+        settings.inputAmplitude *= std::exp2(params[4] / 18.f);
+        auto data = plotter.plotFilterMagnitudeResponse(
+            static_cast<sst::filters::FilterType>(int(params[0])),
+            static_cast<sst::filters::FilterSubType>(int(params[1])), cutoff, params[3], settings);
+        for (size_t k = 0; k < data.first.size(); ++k)
+        {
+            float hz = data.first[k], db = data.second[k];
+            if (hz < 20 || hz > 20000 || !std::isfinite(db))
+                continue;
+            float x = 1100 + 338 * std::log10(hz / 20.f) / 3.f;
+            float y = juce::jlimit(124.f, 280.f, 158.f - 2.5f * db);
+            // Reach both plot edges: the plotter's bins do not land on them.
+            if (response.empty())
+                path.startNewSubPath(1100, y);
+            path.lineTo(x, y);
+            response.emplace_back(69.f + 12.f * std::log2(hz / 440.f), db);
+        }
+        if (!response.empty())
+            path.lineTo(1438, path.getCurrentPosition().y);
+        return response;
+    }
     // The WCLAP page composites live indicators over the worker canvas. Only
     // ship geometry when the patch, projection or selected view changes.
     bool composite{};
@@ -462,6 +574,7 @@ class Panel final : public juce::Component
         {
             view.push_back(t.version());
             view.push_back(t.view());
+            view.push_back(unsigned(juce::roundToInt(t.position() * 1e6f)));
         }
         if (view == sentView)
             return;
@@ -474,7 +587,9 @@ class Panel final : public juce::Component
         }, visible, page, editor.current_scene, filter, envelope, lfo, timeline,
             std::exp2(eg.a.val.f), std::exp2(eg.d.val.f), std::exp2(eg.r.val.f));
         // clang-format on
-        auto sendPath = [](int slot, int line, const juce::Path &path, float value) {
+        auto sendPath = [](int slot, int line, const juce::Path &path, float value,
+                           float dial = 0.f, float phase = 0.f, bool shaped = false,
+                           float base = 0.f) {
             std::vector<float> points;
             juce::PathFlatteningIterator it(path);
             while (it.next())
@@ -487,18 +602,24 @@ class Panel final : public juce::Component
             EM_ASM({
                 const points = HEAPF32.slice($2 >> 2, ($2 >> 2) + $3);
                 const v = globalThis.vectorView;
-                if ($1 < 0) v.curves[$0] = ({points, cutoff: $4});
+                if ($1 < 0) v.curves[$0] = ({points, cutoff: $4, dial: $5, phase: $6, shaped: !!$7, base: $8});
                 else {
                     if (!v.fx[$0]) v.fx[$0] = ({lines: [], seconds: $4});
                     v.fx[$0].lines.push(points);
                 }
-            }, slot, line, points.data(), points.size(), value);
+            }, slot, line, points.data(), points.size(), value, dial, phase, shaped, base);
             // clang-format on
         };
         if (visible && page == 0)
         {
             for (int i = 0; i < 4; ++i)
-                sendPath(i, -1, curves[i].path,
+                sendPath(i, -1, i < 2 ? responses[i].path : curves[i].path, i < 2 ? midCutoff : 0.f,
+                         i < 2 ? engine.storage.getPatch()
+                                     .scene[editor.current_scene]
+                                     .filterunit[i]
+                                     .cutoff.get_value_f01()
+                               : 0.f,
+                         curves[i].phase, curves[i].shaped,
                          i < 2 && curves[i].parameters.size() > 2 ? curves[i].parameters[2] : 0.f);
             for (int i = 0; i < 3; ++i)
             {
@@ -507,9 +628,9 @@ class Panel final : public juce::Component
                     continue;
                 // clang-format off
                 EM_ASM({
-                    globalThis.vectorView.tables[$0] = ({mode:$1, count:$2, total:$3, steps:$4,
+                    globalThis.vectorView.tables[$0] = ({mode:$1, count:$2, total:$3, steps:$4, position:$6,
                         samples:HEAPF32.slice($5 >> 2, ($5 >> 2) + $2 * $4)});
-                }, i, t.view(), t.frames(), t.frameCount(), t.resolution(), t.overview());
+                }, i, t.view(), t.frames(), t.frameCount(), t.resolution(), t.overview(), t.position());
                 // clang-format on
             }
         }
@@ -542,32 +663,13 @@ class Panel final : public juce::Component
                 continue;
             curve.parameters = std::move(params);
             ++geometry;
-            curve.path.clear();
-            std::vector<juce::Point<float>> response;
-            if (f.type.val.i != 0)
+            const auto response = plotResponse(curve.parameters, cutoff, curve.path);
+            auto shape = curve.parameters;
+            shape[2] = midCutoff;
+            if (shape != responses[i].parameters)
             {
-                sst::filters::FilterPlotter plotter(12);
-                sst::filters::FilterPlotParameters settings;
-                settings.inputAmplitude *= std::exp2(s.level_pfg.val.f / 18.f);
-                auto data = plotter.plotFilterMagnitudeResponse(
-                    static_cast<sst::filters::FilterType>(f.type.val.i),
-                    static_cast<sst::filters::FilterSubType>(f.subtype.val.i), cutoff, res,
-                    settings);
-                bool start = true;
-                for (size_t k = 0; k < data.first.size(); ++k)
-                {
-                    float hz = data.first[k], db = data.second[k];
-                    if (hz < 20 || hz > 20000 || !std::isfinite(db))
-                        continue;
-                    response.emplace_back(69.f + 12.f * std::log2(hz / 440.f), db);
-                    float x = 1100 + 338 * std::log10(hz / 20.f) / 3.f;
-                    float y = juce::jlimit(124.f, 280.f, 158.f - 2.5f * db);
-                    if (start)
-                        curve.path.startNewSubPath(x, y);
-                    else
-                        curve.path.lineTo(x, y);
-                    start = false;
-                }
+                plotResponse(shape, midCutoff, responses[i].path);
+                responses[i].parameters = std::move(shape);
             }
             keys.setResponse(i, cutoff, response);
             repaint(1099, 122, 340, 160);
@@ -605,6 +707,9 @@ class Panel final : public juce::Component
             curve.path.clear();
             ADSRModulationSource adsr;
             std::unique_ptr<LFOModulationSource> source;
+            curve.shaped = i && (lf.delay.val.f > lf.delay.val_min.f ||
+                                 lf.attack.val.f > lf.attack.val_min.f ||
+                                 lf.sustain.val.f < lf.sustain.val_max.f);
             float rate = engine.storage.samplerate / BLOCK_SIZE;
             float gate = std::exp2(eg.a.val.f) + std::exp2(eg.d.val.f) + .35f;
             float duration = gate + std::exp2(eg.r.val.f);
@@ -641,6 +746,8 @@ class Panel final : public juce::Component
                     if (timeline && j == int(rate * gate))
                         source->release();
                     source->process_block();
+                    if (!j)
+                        curve.phase = source->getPhase();
                     v = source->get_output(0) * .5f + .5f;
                 }
                 else
@@ -714,8 +821,14 @@ class Panel final : public juce::Component
             auto label = juce::String(ModulatorName::modulatorName(&engine.storage, ms, false, sc));
             if (engine.getMaxModulationIndex(sc, ms) > 1)
                 label += " / " + juce::String(outputs[m] + 1);
-            label += count ? "   " + juce::String(count) : "   Unused";
-            sourceButtons[m]->setButtonText(label);
+            auto *b = static_cast<Button *>(sourceButtons[m]);
+            const auto detail = count ? juce::String(count) : juce::String();
+            if (b->detail != detail)
+            {
+                b->detail = detail;
+                b->repaint();
+            }
+            b->setButtonText(label);
         }
     }
     std::vector<std::unique_ptr<juce::Slider>> cells;
@@ -747,6 +860,7 @@ class Panel final : public juce::Component
             sourceButtons[m] = button(
                 {2, 174 + (m - first) * 22, maxOut > 1 ? 158 : 185, 22}, "Source",
                 [this, m] { arm(m); }, armed == m);
+            static_cast<Button *>(sourceButtons[m])->row = true;
             sourceButtons[m]->addMouseListener(this, false);
             if (maxOut > 1)
                 button({160, 174 + (m - first) * 22, 27, 22}, ">", [this, m, maxOut] {
@@ -796,7 +910,11 @@ class Panel final : public juce::Component
         {
             auto *p = targets[matrixPage * perPage + col];
             int x = 190 + 125 * col;
-            control({x, 75, 124, 73}, *p);
+            // Two filters and three oscillators share parameter names.
+            auto name = juce::String(p->get_full_name());
+            if (p->scene && (name.startsWith("A ") || name.startsWith("B ")))
+                name = name.substring(2);
+            control({x, 75, 124, 73}, *p, name);
             for (int j = 0; j < end - first; ++j)
             {
                 auto ms = modsources(first + j);
@@ -804,8 +922,11 @@ class Panel final : public juce::Component
                 if (!engine.isValidModulation(p->id, ms))
                     continue;
                 auto &cell = *cells.emplace_back(std::make_unique<juce::Slider>());
-                if (p->id == pinnedTarget && ms == pinnedSource)
-                    cell.setColour(juce::Slider::textBoxOutlineColourId, yellow);
+                // The panel draws the grid. Outline only the cell just assigned.
+                cell.setColour(juce::Slider::textBoxOutlineColourId,
+                               p->id == pinnedTarget && ms == pinnedSource
+                                   ? yellow
+                                   : juce::Colours::transparentBlack);
                 cell.setSliderStyle(juce::Slider::LinearBar);
                 cell.setRange(-1, 1, .001);
                 cell.setColour(juce::Slider::trackColourId, juce::Colours::transparentBlack);
@@ -813,7 +934,7 @@ class Panel final : public juce::Component
                                juce::Colours::transparentBlack);
                 cell.setColour(juce::Slider::textBoxTextColourId, mint);
                 cell.textFromValueFunction = [](double v) {
-                    return v == 0 ? juce::String() : juce::String(v * 100, 1) + " %";
+                    return std::abs(v) < .0005 ? juce::String() : juce::String(v * 100, 1) + " %";
                 };
                 cell.valueFromTextFunction = [](const juce::String &v) {
                     return v.getDoubleValue() / (v.containsChar('%') ? 100. : 1.);
@@ -826,6 +947,8 @@ class Panel final : public juce::Component
                     " to " + p->get_full_name());
                 cell.setValue(engine.getModDepth01(p->id, ms, sc, output),
                               juce::dontSendNotification);
+                // Setting an unrouted cell's zero does not refresh its default text.
+                cell.updateText();
                 auto remember = [this, p, ms, sc, output] {
                     editor.undoManager()->pushModulationChange(
                         p->id, p, ms, sc, output, engine.getModDepth01(p->id, ms, sc, output),
@@ -840,6 +963,9 @@ class Panel final : public juce::Component
                     repaint(cell.getBounds());
                 };
                 cell.setBounds(x, 174 + j * 22, 99, 20);
+                for (auto *child : cell.getChildren())
+                    if (auto *label = dynamic_cast<juce::Label *>(child))
+                        label->setFont(inter());
                 bool off = engine.isModulationMuted(p->id, ms, sc, output);
                 auto *mute = button(
                     {x + 99, 173 + j * 22, 25, 22}, "M",
@@ -1009,17 +1135,18 @@ class Panel final : public juce::Component
         for (auto &wave : waves)
             wave.setVisible(false);
         auto &p = engine.storage.getPatch();
-        int sc = editor.current_scene;
+        int sc = builtScene = editor.current_scene;
         auto &s = p.scene[sc];
         const char *tabs[]{"Osc", "Mix", "FX", "Matrix", "Global"};
         for (int i = 0; i < 5; ++i)
-            button(
-                {108 + i * 57, 4, 57, 36}, tabs[i],
-                [this, i] {
-                    page = i;
-                    pending = true;
-                },
-                page == i);
+            static_cast<Button *>(button(
+                                      {108 + i * 57, 4, 57, 36}, tabs[i],
+                                      [this, i] {
+                                          page = i;
+                                          pending = true;
+                                      },
+                                      page == i))
+                ->tab = true;
         patchButton =
             button({430, 2, 193, 22}, p.name, [this] { editor.patchSelector->showClassicMenu(); });
         button({623, 2, 26, 22}, "<", [this] { editor.loadPatchWithDirtyCheck(false, false); });
@@ -1051,6 +1178,7 @@ class Panel final : public juce::Component
             for (int i = 0; i < 3; ++i)
             {
                 auto &w = waves[i];
+                w.setFlat();
                 w.setBounds(95 + i * 303, 116, 300, 170);
                 w.setSkin(editor.currentSkin, editor.bitmapStore);
                 w.setStorage(&engine.storage);
@@ -1217,6 +1345,14 @@ class Panel final : public juce::Component
             curve.parameters.clear();
         pending = true;
     }
+    juce::String shownPatchLine;
+    int builtScene{-1};
+    juce::String patchLine() const
+    {
+        const auto &patch = engine.storage.getPatch();
+        return juce::String(patch.category) + "   /   " + juce::String(patch.author) +
+               (patch.isDirty ? "   /   Modified" : "");
+    }
     void tick()
     {
         keys.updateAudio(isVisible(), editor.isAnyOverlayPresent(SurgeGUIEditor::OSCILLOSCOPE),
@@ -1231,12 +1367,32 @@ class Panel final : public juce::Component
         keys.mappingValues(mappingPatch.splitpoint.val.i,
                            mappingPatch.scene[editor.current_scene].keytrack_root.val.i);
         keys.setTrackColour(editor.juceEditor->processor.vectorTrackColour);
-        if (pending || !patchButton)
+        // Never paint one scene's plots between the other's controls.
+        if (pending || !patchButton || builtScene != editor.current_scene)
             rebuild();
 
+        if (auto line = patchLine(); line != shownPatchLine)
+        {
+            shownPatchLine = line;
+            repaint(402, 24, 272, 17);
+        }
         if (patchButton->getButtonText() != juce::String(engine.storage.getPatch().name))
             patchButton->setButtonText(engine.storage.getPatch().name);
         updateRouting();
+        if (page == 0)
+        {
+            const auto &s = mappingPatch.scene[editor.current_scene];
+            const bool solos[]{s.solo_o1.val.b, s.solo_o2.val.b, s.solo_o3.val.b};
+            const bool mutes[]{s.mute_o1.val.b, s.mute_o2.val.b, s.mute_o3.val.b};
+            const bool solo = solos[0] || solos[1] || solos[2] || s.solo_ring_12.val.b ||
+                              s.solo_ring_23.val.b || s.solo_noise.val.b;
+            for (int i = 0; i < 3; ++i)
+                if (const bool muted = solo ? !solos[i] : mutes[i]; waves[i].isMuted != muted)
+                {
+                    waves[i].isMuted = muted;
+                    waves[i].repaint();
+                }
+        }
         if (page <= 1 && sources.update(engine.storage, editor.current_scene, waves))
         {
             if (page == 1)
@@ -1274,10 +1430,26 @@ class Panel final : public juce::Component
             publishView();
 #endif
         const auto previousCount = live.frame.count;
-        const auto oldPeak = live.frame.peak[0], oldRms = live.frame.rms[0];
-        if (engine.liveMonitor.snapshots.consume(live))
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        bool arrived = engine.liveMonitor.snapshots.consume(live);
+        if (arrived)
+            liveTime = now;
+        else if (now - liveTime > 500 && (live.frame.count || live.frame.peak[0] > 0))
         {
-            const auto now = juce::Time::getMillisecondCounterHiRes();
+            // A suspended host sends no final silent frame. Release its keys,
+            // meters and voice count instead of freezing them.
+            live = silent;
+            arrived = true;
+        }
+        updateMeters(now);
+        if (composite && page == 0)
+        {
+            const auto *voice = followed();
+            for (int i = 0; i < 3; ++i)
+                tables[i].follow(voice ? voice->morph[i] : -1.f);
+        }
+        if (arrived)
+        {
             for (auto it = starts.begin(); it != starts.end();)
             {
                 if (now - it->second > 2000 &&
@@ -1298,11 +1470,6 @@ class Panel final : public juce::Component
                 modWheel.setValue(127 * performance.wheel, juce::dontSendNotification);
             if (!pitchWheel.isMouseButtonDown())
                 pitchWheel.setValue(8192 * performance.bend, juce::dontSendNotification);
-            if (oldPeak != live.frame.peak[0] || oldRms != live.frame.rms[0])
-                repaint(1365, 0, 44, 44);
-            if (oldPeak != live.frame.peak[0] || oldRms != live.frame.rms[0] ||
-                previousCount != live.frame.count)
-                repaint(980, 902, 460, 22);
             if (!composite && page == 0 && (previousCount || live.frame.count))
             {
                 repaint(186, 518, 912, 151);
@@ -1330,8 +1497,7 @@ class Panel final : public juce::Component
         g.fillEllipse(33.f, 18.f, 8.f, 8.f);
         for (int i = 0; i < 2; ++i)
         {
-            float level = juce::jlimit(
-                0.f, 1.f, 1.f + juce::Decibels::gainToDecibels(live.frame.peak[i]) / 60.f);
+            const float level = meters[i];
             g.setColour(panel);
             g.fillRect(1366 + i * 8, 10, 6, 28);
             g.setColour(juce::Colour(0xff00d6a0));
@@ -1343,10 +1509,7 @@ class Panel final : public juce::Component
             g.fillRect(14 + 4 * (i % 2), 18 + 4 * (i / 2), 1, 1);
         }
         text(g, {42, 0, 59, 44}, "Vector");
-        text(g, {405, 24, 267, 17},
-             juce::String(patch.category) + "   /   " + juce::String(patch.author) +
-                 (patch.isDirty ? "   /   Modified" : ""),
-             muted, juce::Justification::centredLeft);
+        text(g, {405, 24, 267, 17}, patchLine(), muted, juce::Justification::centredLeft);
         text(g, {994, 0, 54, 44}, "SCENE", muted);
         text(g, {0, 877, 48, 23}, "Pitch", muted);
         text(g, {44, 877, 69, 23}, "Bend", muted);
@@ -1372,9 +1535,9 @@ class Panel final : public juce::Component
         if (page == 3)
         {
             g.setColour(rail);
-            for (int j = 0; j < rows; ++j)
-                for (int col = 0; col < 10; ++col)
-                    g.fillRect(190 + col * 125, 174 + j * 22, 123, 20);
+            // A pair that cannot be routed has no cell.
+            for (auto &cell : cells)
+                g.fillRect(cell->getX(), cell->getY(), 123, 20);
             g.setColour(mint);
             for (auto &cell : cells)
             {
@@ -1383,7 +1546,7 @@ class Panel final : public juce::Component
             }
         }
         if (page <= 1)
-            sources.paint(g, page == 1);
+            sources.paint(g, page == 1, sounding);
         if (page == 2)
         {
             g.setColour(black);
@@ -1410,11 +1573,14 @@ class Panel final : public juce::Component
             for (int i = 0; i < 6; ++i)
             {
                 auto y = 46 + i * 120;
-                g.setColour(black);
-                g.fillRect(402, y, 232, 120);
+                if (!plots[i].empty())
+                {
+                    g.setColour(black);
+                    g.fillRect(402, y + 1, 232, 118);
+                }
                 plots[i].paint(g, y);
                 if (patch.fx[slotAt(i)].type.val.i == fxt_off)
-                    text(g, {642, y + 30, 770, 60}, "Select an effect to edit this slot", muted);
+                    text(g, {410, y + 30, 1020, 60}, "Select an effect to edit this slot", muted);
             }
         }
         if (page == 0)
@@ -1447,13 +1613,13 @@ class Panel final : public juce::Component
             if (!timeline)
             {
                 text(g, {187, 670, 88, 22},
-                     "A  " + juce::String(scene.adsr[envelope].a.get_display()), yellow);
+                     "A  " + compactValue(scene.adsr[envelope].a.get_display()), yellow);
                 text(g, {275, 670, 88, 22},
-                     "D  " + juce::String(scene.adsr[envelope].d.get_display()), yellow);
+                     "D  " + compactValue(scene.adsr[envelope].d.get_display()), yellow);
                 text(g, {363, 670, 88, 22},
-                     "S  " + juce::String(scene.adsr[envelope].s.get_display()), yellow);
+                     "S  " + compactValue(scene.adsr[envelope].s.get_display()), yellow);
                 text(g, {451, 670, 92, 22},
-                     "R  " + juce::String(scene.adsr[envelope].r.get_display()), yellow);
+                     "R  " + compactValue(scene.adsr[envelope].r.get_display()), yellow);
             }
             for (int i = 0; i < 2; ++i)
             {
@@ -1513,7 +1679,10 @@ class Panel final : public juce::Component
                         if (i)
                             text(g, {juce::jlimit(189, 985, x - 55), 635, 110, 18},
                                  ms == 1400 ? "Release 1.4 s" : juce::String(ms * .001, 1) + " s",
-                                 muted);
+                                 muted,
+                                 ms == 0      ? juce::Justification::centredLeft
+                                 : ms == 2000 ? juce::Justification::centredRight
+                                              : juce::Justification::centred);
                     }
                 }
                 g.setColour(i ? mint : yellow);
@@ -1586,20 +1755,17 @@ class Panel final : public juce::Component
             g.fillRect(1099, 118, 340, 167);
             for (int db : {12, 0, -12, -24, -36})
             {
-                text(g, {1100, 151 - int(2.5f * db), 32, 15}, juce::String(db), muted,
+                text(g, {1100, 158 - int(2.5f * db), 32, 15}, juce::String(db), muted,
                      juce::Justification::centredLeft);
             }
-            for (int j = 0; j < 4; ++j)
+            for (int hz : {100, 1000, 10000})
             {
-                int x = 1100 + j * 103;
+                const int x = 1100 + juce::roundToInt(338 * std::log10(hz / 20.f) / 3.f);
                 g.setColour(rail);
                 g.drawVerticalLine(x, 118, 285);
-                text(g, {x + 2, 266, 38, 18},
-                     j == 0   ? "20"
-                     : j == 1 ? "164"
-                     : j == 2 ? "1.35k"
-                              : "11k",
-                     muted);
+                text(g, {x + 1, 262, 32, 16},
+                     hz < 1000 ? juce::String(hz) : juce::String(hz / 1000) + "k", muted,
+                     juce::Justification::centredLeft);
             }
             g.setColour(muted);
             g.drawHorizontalLine(158, 1099, 1439);
@@ -1618,11 +1784,11 @@ class Panel final : public juce::Component
                 g.strokePath(curves[f].path, juce::PathStrokeType(1.6f));
                 if (curves[f].path.isEmpty() || curves[f].parameters.size() < 3)
                     continue;
-                auto x =
+                // Keep the whole handle on the plot at 20 Hz and 20 kHz.
+                const auto x = juce::jlimit(
+                    1108.f, 1430.f,
                     1100.f +
-                    338.f * juce::jlimit(
-                                0.f, 1.f,
-                                std::log10(22.f * std::exp2(curves[f].parameters[2] / 12.f)) / 3.f);
+                        338.f * std::log10(22.f * std::exp2(curves[f].parameters[2] / 12.f)) / 3.f);
                 juce::PathFlatteningIterator line(curves[f].path);
                 while (line.next())
                 {
@@ -1639,12 +1805,7 @@ class Panel final : public juce::Component
                 }
                 if (composite)
                     continue;
-                const Voice *latest = nullptr;
-                for (unsigned j = 0; j < live.frame.count; ++j)
-                    if (live.voices[j].scene == editor.current_scene &&
-                        (!latest || latest->id < live.voices[j].id))
-                        latest = &live.voices[j];
-                if (latest)
+                if (const auto *latest = followed())
                 {
                     float shift = (latest->cutoff[f] - curves[f].parameters[2]) *
                                   (338.f * std::log10(2.f) / 36.f);
@@ -1682,12 +1843,14 @@ class Panel final : public juce::Component
              status.isEmpty() ? "Double-click to reset. Right-click to edit a value or map MIDI."
                               : status,
              muted, juce::Justification::centredLeft);
-        text(g, {980, 902, 456, 22},
-             "Voices  " + juce::String(int(live.frame.count)) + "      RMS  " +
-                 juce::Decibels::toString(juce::Decibels::gainToDecibels(live.frame.rms[0])) +
-                 "      Peak  " +
-                 juce::Decibels::toString(juce::Decibels::gainToDecibels(live.frame.peak[0])),
-             ink);
+        // Fixed columns: a changing digit never moves its neighbors.
+        const char *readoutNames[]{"Voices", "RMS", "Peak"};
+        const Rect columns[]{{1064, 902, 76, 22}, {1160, 902, 106, 22}, {1286, 902, 110, 22}};
+        for (int i = 0; i < 3; ++i)
+        {
+            text(g, columns[i], readoutNames[i], muted, juce::Justification::centredLeft);
+            text(g, columns[i], readouts[i], ink, juce::Justification::centredRight);
+        }
     }
 };
 } // namespace VectorUI

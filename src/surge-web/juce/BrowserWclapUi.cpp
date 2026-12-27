@@ -232,6 +232,35 @@ class Bridge final : public juce::AudioProcessorParameter::Listener,
             }
         }
         nowMs = now;
+        reveal(now);
+    }
+
+    // The page covers the editor until its first complete frame. Until the
+    // snapshot, the host's size and a paint of both have arrived, the canvas
+    // holds the default patch at another zoom.
+    void reveal(double now)
+    {
+        if (revealed || !connected || synth().refresh_editor)
+            return;
+        // clang-format off
+        const int paints = EM_ASM_INT({ return globalThis.SurgeWorkerCanvas.paints(); });
+        const bool idle = EM_ASM_INT({ return globalThis.SurgeWorkerCanvas.idle() ? 1 : 0; });
+        // clang-format on
+        const int width = editor.getWidth(), height = editor.getHeight();
+        if (width != revealWidth || height != revealHeight)
+        {
+            revealWidth = width;
+            revealHeight = height;
+            revealPaints = paints;
+            revealAt = now + 120;
+            return;
+        }
+        if (now < revealAt || paints == revealPaints || !idle)
+            return;
+        revealed = true;
+        // clang-format off
+        EM_ASM({ postMessage({vectorRevealed: true}); });
+        // clang-format on
     }
 
     float meter(int channel) { return synth().vu_peak[channel]; }
@@ -254,6 +283,9 @@ class Bridge final : public juce::AudioProcessorParameter::Listener,
     std::string lastEditorState;
     int lastWidth{0}, lastHeight{0}, lastBaseWidth{0}, lastBaseHeight{0};
     uint8_t keys[16]{};
+    bool revealed{false};
+    int revealWidth{0}, revealHeight{0}, revealPaints{0};
+    double revealAt{0};
     // The parts of the patch the plug-in holds (what this page last sent or got).
     std::unordered_map<uint32_t, std::string> sentParts;
     double sampleRate{0};

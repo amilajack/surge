@@ -384,6 +384,9 @@ class Keys final : public juce::MidiKeyboardComponent
         if (chord.root >= 0)
         {
             notes = juce::MidiMessage::getMidiNoteName(chord.root, true, false, 4) + chord.quality;
+            // "C5" alone reads as a note an octave above middle C.
+            if (juce::String(chord.quality) == "5")
+                notes += " chord";
             if (low % 12 != chord.root)
                 notes += "/" + juce::MidiMessage::getMidiNoteName(low, true, false, 4);
             notes += "     ";

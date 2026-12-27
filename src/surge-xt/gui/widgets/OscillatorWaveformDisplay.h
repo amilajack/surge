@@ -55,7 +55,16 @@ struct OscillatorWaveformDisplay : public juce::Component,
     ~OscillatorWaveformDisplay();
 
     static constexpr float disp_pitch = 90.15f - 48.f;
-    static constexpr int wtbheight = 12;
+    // Vector's panel shows the wavetable bar at the height of its other rows.
+    bool flat{false};
+    int wtbheight{12};
+    // Height taken by a table view drawn above the output.
+    int covered{0};
+    void setFlat()
+    {
+        flat = true;
+        wtbheight = 20;
+    }
     static constexpr float scaleDownBy = 0.235;
 
     SurgeStorage *storage{nullptr};

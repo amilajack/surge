@@ -8,6 +8,7 @@ if (ENVIRONMENT_IS_PTHREAD) {
   globalThis.SurgeWorkerCanvas = {
     count() { return peers.size; },
     paints() { return paintCalls; },
+    idle() { return busy.size === 0; },
     prepare(id) { peers.add(id); },
     ready(id) { return busy.has(id) ? 0 : 1; },
     submitted(id) { ++paintCalls; busy.add(id); },

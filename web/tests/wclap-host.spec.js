@@ -117,6 +117,85 @@ test('the Vector header, performance strip and keyboard occupy separate regions'
   expect(fileButton.y + fileButton.height).toBeLessThan(panel.y + panel.height * 46 / 924);
 });
 
+// Pixels of the editor window in its 1440 x 924 design space.
+async function region(x, y, w, h) {
+  const png = await page.locator('#window iframe').screenshot();
+  return page.evaluate(async ([base64, x, y, w, h]) => {
+    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], {type: 'image/png'}));
+    const ctx = new OffscreenCanvas(1440, 924).getContext('2d');
+    ctx.drawImage(bitmap, 1, 1, bitmap.width - 2, bitmap.height - 2, 0, 0, 1440, 924);
+    bitmap.close();
+    const data = ctx.getImageData(x, y, w, h).data, pixels = [];
+    for (let i = 0; i < data.length; i += 4) pixels.push([data[i], data[i + 1], data[i + 2]]);
+    return pixels;
+  }, [png.toString('base64'), x, y, w, h]);
+}
+
+test('the loading cover lifts on a painted editor', async ({browser}) => {
+  const fresh = await browser.newPage({viewport: {width: 1680, height: 1120}});
+  try {
+    await fresh.goto(origin + '/host/index.html');
+    await fresh.locator('#start').click();
+    const frame = () => fresh.frames().find(f => f !== fresh.mainFrame());
+    // Watch while the editor still loads. Note how much the worker had painted
+    // when the cover lifted.
+    await expect.poll(() => frame()?.evaluate(() => {
+      const cover = document.getElementById('wclap-status');
+      if (!cover || cover.hidden) return false;
+      new MutationObserver(() => {
+        if (cover.hidden) globalThis.liftedAt ??= {
+          connected: Module._surge_wclap_ui_connected(),
+          paints: SurgeWclapPage.call('surge_browser_worker_paint_calls', 'number')};
+      }).observe(cover, {attributes: true});
+      return true;
+    }).catch(() => false), {timeout: 10000, intervals: [20]}).toBe(true);
+    await expect.poll(() => frame().evaluate(() => !!globalThis.liftedAt), {timeout: 25000}).toBe(true);
+    const lifted = await frame().evaluate(async () => ({...liftedAt, paints: await liftedAt.paints}));
+    expect(lifted.connected).toBe(1);
+    expect(lifted.paints).toBeGreaterThan(0);
+  } finally {
+    await fresh.close();
+  }
+});
+
+test('the matrix shows routed depths and leaves unrouted cells blank', async () => {
+  const frame = await editor();
+  await frame.getByRole('button', {name: 'Matrix', exact: true}).dispatchEvent('click');
+  const mint = pixels => pixels.filter(([r, g, b]) => g > 180 && b > 160 && r < 140).length;
+  // Row 8 is macro 2, which the first patch routes to the filter 1 cutoff in column 1.
+  await expect.poll(async () => mint(await region(191, 330, 97, 14)), {timeout: 30000}).toBeGreaterThan(20);
+  expect(mint(await region(441, 330, 97, 14))).toBe(0);
+  await frame.getByRole('button', {name: 'Osc', exact: true}).dispatchEvent('click');
+});
+
+test('the classic controls fill the window, stay open across a rebuild, and lead back', async () => {
+  const frame = await editor();
+  const back = frame.getByRole('button', {name: 'Vector', exact: true});
+  await frame.getByRole('button', {name: 'More', exact: true}).dispatchEvent('click');
+  await expect(back).toHaveCount(1);
+  // The classic effect column is light. Unscaled, this area was empty panel.
+  const light = async () => {
+    const pixels = await region(1200, 600, 60, 160);
+    return pixels.filter(([r, g, b]) => Math.min(r, g, b) > 150).length / pixels.length;
+  };
+  await expect.poll(light, {timeout: 30000}).toBeGreaterThan(0.5);
+  const {box, canvas} = await frame.evaluate(() => ({canvas: SurgeHost.mainCanvas.getBoundingClientRect().height,
+    box: document.querySelector('[aria-label="Vector"]')?.getBoundingClientRect().bottom}));
+  if (box) expect(box).toBeLessThanOrEqual(canvas);
+  // A patch load rebuilds the editor.
+  const patch = fs.readFileSync(path.join(root, 'resources/data/patches_factory/Templates/Init Saw.fxp')).subarray(60);
+  const original = await call('saveState');
+  expect(await page.evaluate(bytes => wclapHost.call('loadState', {bytes: new Uint8Array(bytes)}), [...patch])).toBe(true);
+  await expect.poll(() => patchName(frame), {timeout: 30000}).toBe('Init Saw');
+  await page.waitForTimeout(500);
+  await expect(back).toHaveCount(1);
+  expect(await page.evaluate(bytes => wclapHost.call('loadState', {bytes: new Uint8Array(bytes)}), Object.values(original))).toBe(true);
+  await expect.poll(() => patchName(frame), {timeout: 30000}).toBe('Init Wavetable');
+  await back.dispatchEvent('click');
+  await expect(frame.getByRole('button', {name: 'Matrix', exact: true})).toBeAttached();
+});
+
 test('a browser without WebGPU explains why the editor cannot open', async ({browser}) => {
   const unsupported = await browser.newPage();
   try {

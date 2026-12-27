@@ -103,12 +103,17 @@ class Sources
     {
         auto r = bounds.toFloat().reduced(2);
         juce::Path path;
+        // Show the shape of a source that exceeds full scale instead of a flat top.
+        float peak = 1.f;
+        for (auto sample : data)
+            if (std::isfinite(sample))
+                peak = std::max(peak, std::abs(sample));
         for (int i = 0; i < bounds.getWidth(); ++i)
         {
             float x = i / float(bounds.getWidth());
             float sample = data[i * length / bounds.getWidth()];
-            float y = r.getCentreY() - r.getHeight() * .46f *
-                          (std::isfinite(sample) ? juce::jlimit(-1.f, 1.f, sample) : 0.f);
+            float y = r.getCentreY() -
+                      r.getHeight() * .46f * (std::isfinite(sample) ? sample / peak : 0.f);
             if (!i)
                 path.startNewSubPath(r.getX(), y);
             else
@@ -206,7 +211,7 @@ class Sources
         }
         return true;
     }
-    void paint(juce::Graphics &g, bool mix) const
+    void paint(juce::Graphics &g, bool mix, bool playing) const
     {
         if (!mix)
         {
@@ -229,9 +234,13 @@ class Sources
             }
             if (!gains[i])
                 plot(g, i < 3 ? preview[i].raw : dry[i - 3], r, muted.withAlpha(.4f));
-            plot(g, lanes[i], r, yellow);
+            else
+                plot(g, lanes[i], r, yellow);
         }
-        text(g, {736, 705, 680, 19}, "Source sum   /   before filters", muted);
+        text(g, {736, 705, 680, 19}, playing ? "Stereo output" : "Source sum   /   before filters",
+             muted, juce::Justification::centredLeft);
+        g.setColour(black);
+        g.fillRect(736, 725, 680, 66);
         plot(g, lanes[6], {736, 725, 680, 66}, mint);
     }
 };

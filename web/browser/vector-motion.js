@@ -7,8 +7,7 @@ globalThis.VectorMotion = (() => {
   layer.id = 'vector-motion';
   layer.style.pointerEvents = 'none';
   layer.setAttribute('aria-hidden', 'true');
-  // A single instanced draw covers line segments, discs, trails and filled
-  // filter strips. Coordinates stay in design units across zoom and DPI changes.
+  // A single instanced draw covers line segments, discs and trails. Coordinates stay in design units across zoom and DPI changes.
   const code = `
     struct V {
       @builtin(position) pos:vec4f,
@@ -26,19 +25,20 @@ globalThis.VectorMotion = (() => {
         let d = e.zw-e.xy;
         let axis = d/max(length(d),0.0001);
         let dir = select(vec2f(1,0),axis,length(d)>0.0001);
-        xy = mix(e.xy,e.zw,u.x) + (dir*(2*u.x-1)+vec2f(-dir.y,dir.x)*(2*u.y-1))*(r+1.);
+        xy = mix(e.xy,e.zw,u.x) + (dir*(2*u.x-1)+vec2f(-dir.y,dir.x)*(2*u.y-1))*(r+2.);
       }
-      if r == -2. { xy.y = mix(mix(e.y,e.w,u.x),282.,u.y); }
       return V(vec4f((xy/vec2f(1440,924)*2-1)*vec2f(1,-1),0,1),xy,e,clip,color,r);
     }
     @fragment fn fs(v:V) -> @location(0) vec4f {
+      // Design units per physical pixel keep edges sharp at every zoom.
+      let px = max(fwidth(v.xy.x),0.0001);
       if any(v.xy<v.clip.xy) || any(v.xy>=v.clip.zw) { discard; }
       var a = v.color.a;
       let d = v.ends.zw-v.ends.xy;
       let p = v.xy-v.ends.xy;
       if v.radius > 0. {
         let dist = length(p-d*clamp(dot(p,d)/max(dot(d,d),0.00001),0.,1.));
-        a *= clamp(v.radius+0.5-dist,0.,1.);
+        a *= clamp((v.radius-dist)/px+0.5,0.,1.);
       }
       if v.radius == -1. { a *= p.x/d.x; }
       return vec4f(v.color.rgb*a,a);
@@ -101,7 +101,7 @@ globalThis.VectorMotion = (() => {
   let delay = interval;
   const sample = () => ({time: 0, phase: 0, stage: 0, envelopePhase: 0, cutoff: [0, 0], morph: [0, 0, 0]});
   const history = Array.from({length: 4}, sample), voice = sample();
-  let cursor = 0, size = 0, started = 0, lastId, cycle = 0;
+  let cursor = 0, size = 0, started = 0, released = 0, lastId, cycle = 0;
   let view, pending = null, audible = false, lastPacket = -Infinity;
   // A short stereo ring keeps the scope window continuous across packets.
   const pcm = new Float32Array(16384);
@@ -133,8 +133,8 @@ globalThis.VectorMotion = (() => {
       a = history[(cursor - i + history.length) % history.length];
     }
     const w = a.time < b.time ? clamp((target - a.time) / (b.time - a.time)) : 1;
-    // Phase is unwrapped on input, including the third-to-first cycle seam.
-    voice.phase = (a.phase + (b.phase - a.phase) * w) % 3;
+    // Phase is unwrapped on input and counts cycles since the note began.
+    voice.phase = a.phase + (b.phase - a.phase) * w;
     voice.stage = b.stage;
     voice.envelopePhase = a.stage === b.stage ?
       a.envelopePhase + (b.envelopePhase - a.envelopePhase) * w : b.envelopePhase;
@@ -224,6 +224,7 @@ globalThis.VectorMotion = (() => {
     next.time = lastPacket = now;
     next.phase = cycle + phase;
     next.stage = data.getInt32(eg, true);
+    if (next.stage < 3) released = now;
     next.envelopePhase = clamp(f(eg + 8));
     for (let i = 0; i < 2; i++) next.cutoff[i] = f(best + 76 + 4 * i);
     for (let i = 0; i < 3; i++) next.morph[i] = f(best + 84 + 4 * i);
@@ -239,30 +240,6 @@ globalThis.VectorMotion = (() => {
     dot(x,y,colour,5);
     dot(x,y,white,2.7);
   }
-  // Five-column glyphs for the two changing readouts. Batch lit runs with
-  // the plots, avoiding font loading and text layout on the frame clock.
-  const glyphs = {
-    '0':[62,81,73,69,62], '1':[0,66,127,64,0], '2':[66,97,81,73,70],
-    '3':[33,65,73,77,51], '4':[24,20,18,127,16], '5':[39,69,69,69,57],
-    '6':[60,74,73,73,48], '7':[1,113,9,5,3], '8':[54,73,73,73,54],
-    '9':[6,73,73,41,30], '/':[32,16,8,4,2], F:[127,9,9,9,1],
-    r:[124,8,4,4,8], a:[32,84,84,84,120], m:[124,4,24,4,120],
-    e:[56,84,84,84,24], S:[38,73,73,73,50], t:[4,63,68,64,32],
-    o:[56,68,68,68,56], u:[60,64,64,32,124], p:[124,20,20,20,8],
-  };
-  function label(text,x,y,colour) {
-    for (const ch of text) {
-      if (glyphs[ch]) glyphs[ch].forEach((bits,i) => {
-        for (let j = 0; j < 7; j++) {
-          if (!(bits & (1<<j))) continue;
-          const start = j;
-          while (bits & (2<<j)) j++;
-          emit(x+i,y+start,x+i+1,y+j+1,colour);
-        }
-      });
-      x += 6;
-    }
-  }
   function at(points, x) {
     let lo = 0, hi = points.length / 2 - 1;
     while (hi - lo > 1) {
@@ -277,63 +254,88 @@ globalThis.VectorMotion = (() => {
   function clip(x, y, w, h) {
     bounds = [x,y,x+w,y+h];
   }
-  function dial(x, y, value) {
+  // Scale a color's alpha. A live trace fades in as modulation moves it off
+  // the static plot, so an unmodulated note never redraws what JUCE drew.
+  const fade = (colour, amount) =>
+    ((colour & 0xffffff) | (Math.round((colour >>> 24) * clamp(amount)) << 24)) >>> 0;
+  function dial(x, y, value, amount) {
     const angle = 4.9 * clamp(value) - 2.45;
     x += 16 * Math.sin(angle);
     y -= 16 * Math.cos(angle);
-    dot(x, y, 0xff101010, 5);
-    dot(x, y, mint, 3.5);
-    dot(x, y, white, 1.6);
+    dot(x, y, fade(0xff272626, amount), 5);
+    dot(x, y, fade(mint, amount), 3.5);
+  }
+  // The projections of VectorTable.h, relative to the table's left edge.
+  function project(t, frame, row, sample, u) {
+    const v = Math.max(-1, Math.min(1, sample)), depth = frame / Math.max(1, t.count - 1);
+    switch (t.mode) {
+      case 1: return [6 + 206*u + 75*depth, 121 - 74*depth - v*23];
+      case 2: return [6 + 284*u, 125 - 80*depth - v*20];
+      case 3: {
+        const angle = 2*Math.PI*u, radius = 22 + 22*depth + 13*v;
+        return [150 + radius*Math.cos(angle), 84 + radius*Math.sin(angle)];
+      }
+      case 4: return [4 + (row % 6)*49 + 45*u, 39 + Math.floor(row / 6)*30 - v*13];
+      case 7: return [6 + 284*u, 52 - v*26];
+      default: return [6 + 284*u, 86 - v*53];
+    }
   }
   function table(t, index) {
     const x = 95 + 303 * index, pos = clamp(voice.morph[index]);
-    if (!Number.isFinite(pos)) return;
-    dial(x + 36, 342, pos);
-    const frame = pos * (t.count - 1), row = Math.floor(frame);
-    const a = row * t.steps, b = Math.min(row + 1, t.count - 1) * t.steps;
-    if (t.mode === 1 || t.mode === 2 || t.mode === 6 || t.mode === 7) {
-      clip(x, 138, 300, t.mode === 7 ? 60 : 127);
-      for (const glow of [true,false]) {
-        let px, py;
-        for (let k = 0; k < t.steps; k++) {
-          const sample = t.samples[a+k] + (frame-row)*(t.samples[b+k]-t.samples[a+k]);
-          const u = k/(t.steps-1);
-          const sx = x + 6 + (t.mode === 1 ? 206*u + 75*pos : 284*u);
-          const sy = 116 + (t.mode === 1 ? 121-74*pos-sample*23 :
-            t.mode === 2 ? 125-80*pos-sample*20 : t.mode === 7 ? 52-sample*26 : 86-sample*53);
-          if (k) emit(px,py,sx,sy,glow ? gold & 0x42ffffff : gold,glow ? 3.5 : 1.2);
-          px = sx;
-          py = sy;
-        }
+    if (!t || !Number.isFinite(pos)) return;
+    const amount = Math.abs(pos - (t.position ?? 0)) * Math.max(24, t.total - 1);
+    if (amount < .02) return;
+    dial(x + 36, 342, pos, amount);
+    const frame = pos * (t.count - 1), row = Math.floor(frame), near = Math.round(frame);
+    clip(x, 138, 300, t.mode === 7 ? 60 : 121);
+    if (t.mode === 5) {
+      const height = 118 / t.count, y = 140 + near * height;
+      emit(x+3,y,x+293,y+1,fade(mint,amount));
+      emit(x+3,y+height-1,x+293,y+height,fade(mint,amount));
+    } else {
+      // Filmstrip cells do not overlap: light the nearest one.
+      const film = t.mode === 4;
+      const a = (film ? near : row) * t.steps, b = Math.min(row + 1, t.count - 1) * t.steps;
+      const w = film ? 0 : frame - row;
+      let px, py;
+      for (let k = 0; k < t.steps; k++) {
+        const sample = t.samples[a+k] + (w ? w*(t.samples[b+k]-t.samples[a+k]) : 0);
+        const [sx, sy] = project(t, film ? near : frame, near, sample, k/(t.steps-1));
+        if (k) emit(px,py,x+sx,116+sy,fade(mint,amount),.95);
+        px = x+sx;
+        py = 116+sy;
       }
-      bounds = full;
     }
-    emit(x,116,x+165,137,0xff0d0c0c);
-    const text = 'Frame ' + (1 + Math.round(pos * (t.total - 1))) + ' / ' + t.total;
-    label(text,x+83-text.length*3,122,gold);
-    dot(x + 5 + 287 * pos, 262, white, 3);
+    bounds = full;
+    if (t.mode !== 7) dot(x + 6 + 287 * pos, 262, fade(white, amount), 2.6);
   }
   function filter(curve, i) {
     const p = curve.points;
     if (p.length < 4 || !Number.isFinite(voice.cutoff[i])) return;
     const colour = i ? mint : gold;
     const shift = (voice.cutoff[i] - curve.cutoff) * 338 * Math.log10(2) / 36;
+    const moved = voice.cutoff[i] - (curve.base ?? curve.cutoff);
+    const amount = (Math.abs(moved) * 338 * Math.log10(2) / 36 - .5) / 4;
+    if (amount <= 0) return;
     const x = 1100 + 338 * clamp((Math.log10(22) + voice.cutoff[i] * Math.log10(2) / 12) / 3);
     clip(1100, 123, 338, 159);
-    let px = 600+shift, py = p[1];
-    for (let j = 0; j <= p.length; j += 2) {
-      const sx = j === p.length ? 1938+shift : p[j]+shift;
-      const sy = j === p.length ? py : p[j+1];
-      if (sx >= 1098 && px <= 1440) {
-        emit(px,py,sx,sy,colour & 0x29ffffff,-2);
-        emit(px,py,sx,sy,colour,1.25);
-      }
+    // Continue the response past both ends of the shifted plot.
+    let px = Math.min(1098, p[0]+shift), py = p[1];
+    const last = p.length;
+    for (let j = 0; j <= last; j += 2) {
+      const sx = j === last ? Math.max(1440, p[last-2]+shift) : p[j]+shift;
+      const sy = j === last ? py : p[j+1];
+      if (sx >= 1098 && px <= 1440) emit(px,py,sx,sy,fade(colour,amount*.8),.7);
       px = sx;
       py = sy;
     }
-    head(x, at(p, x - shift), 124, 157, colour);
+    const cx = Math.max(1105, Math.min(1433, x));
+    const cy = Math.max(128, Math.min(277, at(p, cx - shift)));
+    dot(cx, cy, fade(colour, amount), 4);
+    dot(cx, cy, fade(white, amount), 2.2);
     bounds = full;
-    if (view.filter === i) dial(1132, 342, (voice.cutoff[i] + 60) / 130);
+    if (view.filter === i)
+      dial(1132, 342, (curve.dial ?? 0) + moved / 130, amount);
   }
   function modulation(now) {
     const age = Math.max(0, now - started - delay) / 1000;
@@ -343,10 +345,18 @@ globalThis.VectorMotion = (() => {
       const start = p[0], end = p[p.length - 2];
       let x;
       if (view.timeline) {
-        if (age > 2) return;
-        x = start + (end - start) * age / 2;
+        // A held envelope waits at the release marker until the key is up.
+        const t = i ? age : voice.stage >= 3 ? 1.4 + (now - released) / 1000 : Math.min(age, 1.4);
+        if (t > 2) continue;
+        x = start + (end - start) * t / 2;
       } else if (i) {
-        x = start + (end - start) * voice.phase / 3;
+        // The plot starts at the LFO's start phase, not at phase zero.
+        // Once a delayed or faded LFO has settled, stay in the last cycle.
+        const {phase = 0, shaped} = view.curves[3];
+        let cycles = voice.phase - phase;
+        cycles = cycles < -.001 ? cycles + 3 : Math.max(0, cycles);
+        if (cycles >= 3) cycles = shaped ? 2 + cycles % 1 : cycles % 3;
+        x = start + (end - start) * cycles / 3;
       } else {
         // Match the gate and release segments used by Panel::updateCurves.
         // During decay Surge's phase is a level, not elapsed time.
@@ -361,19 +371,28 @@ globalThis.VectorMotion = (() => {
       bounds = full;
     }
   }
+  let level = 0;
   function mix(now) {
     // Scroll through captured stereo frames, never blend unrelated waveforms.
     const lag = Math.round(Math.max(0, audioTime + interval - now) * rate / 1000);
-    const end = Math.max(Math.min(written / 2, 2048), written / 2 - lag);
+    const at = (frame, ch) => pcm[(2 * frame + ch) % pcm.length];
+    let end = Math.max(Math.min(written / 2, 2048), written / 2 - lag);
     const count = Math.min(end, 2048);
-    clip(736, 705, 680, 86);
-    emit(736,705,1416,791,0xff111010);
-    label('Stereo output',743,713,mint);
+    // Hold a periodic wave still: start at the latest rising zero crossing.
+    const oldest = Math.max(1, end - count - 1024, written / 2 - pcm.length / 2 + 1);
+    for (let i = end - count; i >= oldest; i--)
+      if (at(i - 1, 0) < 0 && at(i, 0) >= 0) { end = i + count; break; }
+    let peak = 0;
+    for (let i = end - count; i < end; i++)
+      peak = Math.max(peak, Math.abs(at(i, 0)), Math.abs(at(i, 1)));
+    // Fit quiet and loud passages alike. Rise at once and relax slowly.
+    level = Math.max(peak, level * .97, .02);
+    clip(736, 725, 680, 66);
+    emit(736,725,1416,791,0xff0d0c0c);
     for (let ch = 0; ch < 2; ch++) {
       let px, py;
-      for (let i = 0; i < count; i++) {
-        const index = (2 * (end - count + i) + ch) % pcm.length;
-        const x = 736 + 680 * i / count, y = 757 - 32 * Math.tanh(6 * pcm[index]);
+      for (let i = 0; i < count; i += 2) {
+        const x = 736 + 680 * i / count, y = 758 - 30 * at(end - count + i, ch) / level;
         if (i) emit(px,py,x,y,ch ? mint : gold,.7);
         px = x;
         py = y;

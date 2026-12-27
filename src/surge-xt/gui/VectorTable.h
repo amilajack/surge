@@ -13,7 +13,7 @@ class Table final : public juce::Component
     std::array<std::array<float, 32>, rows> spectrum{};
     unsigned revision{};
     int count{}, total{}, mode{1}, active{};
-    float morph{}, low{}, high{};
+    float morph{}, low{}, high{}, playing{-1};
     SurgeStorage *storage{};
     Surge::Widgets::OscillatorWaveformDisplay *display{};
     Button select;
@@ -24,6 +24,12 @@ class Table final : public juce::Component
     {
         mode = id;
         select.setButtonText(names[id]);
+        // "Table vs output" keeps the oscillator's output below the table.
+        if (display)
+        {
+            display->covered = id == 7 ? 82 : 0;
+            display->repaint();
+        }
         repaint();
     }
     void analyse()
@@ -47,6 +53,21 @@ class Table final : public juce::Component
     int view() const { return isVisible() ? mode : 0; }
     int frames() const { return count; }
     int frameCount() const { return total; }
+    float position() const { return morph; }
+    // The motion layer draws the moving trace. Only its frame number is text.
+    void follow(float position)
+    {
+        if (!std::isfinite(position))
+            position = -1;
+        const int before = frameNumber();
+        playing = std::min(position, 1.f);
+        if (before != frameNumber())
+            repaint(0, 0, 166, 21);
+    }
+    int frameNumber() const
+    {
+        return 1 + juce::roundToInt((playing < 0 ? morph : playing) * std::max(0, total - 1));
+    }
     const float *overview() const { return samples.front().data(); }
     static constexpr int resolution() { return steps; }
     Table()
@@ -161,10 +182,9 @@ class Table final : public juce::Component
             return;
         g.setColour(black);
         g.fillRect(0, 0, 300, mode == 7 ? 82 : 149);
-        text(g, {0, 0, 166, 21},
-             "Frame " + juce::String(1 + juce::roundToInt(morph * (total - 1))) + " / " +
-                 juce::String(total),
-             yellow);
+        text(g, {4, 0, 162, 21},
+             "Frame " + juce::String(frameNumber()) + " / " + juce::String(total), yellow,
+             juce::Justification::centredLeft);
         g.reduceClipRegion(0, 22, 300, 127);
         if (mode == 5)
         {
