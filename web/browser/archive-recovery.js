@@ -35,7 +35,7 @@
     document.getElementById('archive-recovery-dialog')?.close();
     const previous=document.activeElement,dialog=document.createElement('dialog');
     dialog.id='archive-recovery-dialog';dialog.setAttribute('aria-label','Archive file recovery');
-    dialog.style.cssText='width:min(800px,90vw);max-height:80vh;background:#202328;color:white;padding:16px';
+    dialog.style.cssText='width:min(800px,90vw);max-height:80vh;background:var(--vector-panel,#202328);color:var(--vector-ink,white);padding:16px';
     const heading=document.createElement('h2');heading.textContent='Retained archive originals';
     const info=document.createElement('p');info.textContent='Download original files retained after an incomplete archive rollback.';
     const error=document.createElement('p');error.setAttribute('role','alert');error.textContent=problems.join('\n');

@@ -106,7 +106,7 @@ class Panel final : public juce::Component
         auto &b = *buttons.emplace_back(std::make_unique<Button>(name));
         b.setTitle(name);
         b.setColour(juce::TextButton::buttonColourId, selected ? yellow : rail);
-        b.setColour(juce::TextButton::textColourOffId, selected ? black : ink);
+        b.setColour(juce::TextButton::textColourOffId, selected ? inkOn(yellow) : ink);
         b.setBounds(r.reduced(1));
         b.onClick = action;
         addAndMakeVisible(b);
@@ -375,9 +375,12 @@ class Panel final : public juce::Component
                 });
                 b->setTitle(id + "  " + name);
                 static_cast<Button *>(b)->slot = id;
-                b->setColour(juce::TextButton::buttonColourId,
-                             rack == i ? juce::Colour(0xff334155) : panel);
-                b->setColour(juce::TextButton::textColourOffId, slot.type.val.i ? ink : muted);
+                b->setColour(juce::TextButton::buttonColourId, rack == i ? selection : panel);
+                const bool used = slot.type.val.i != fxt_off;
+                b->setColour(juce::TextButton::textColourOffId,
+                             rack == i ? inkOn(selection).withAlpha(used ? 1.f : .7f)
+                             : used    ? ink
+                                       : muted);
                 static_cast<Button *>(b)->row = true;
             }
         }
@@ -932,7 +935,7 @@ class Panel final : public juce::Component
                 cell.setColour(juce::Slider::trackColourId, juce::Colours::transparentBlack);
                 cell.setColour(juce::Slider::textBoxBackgroundColourId,
                                juce::Colours::transparentBlack);
-                cell.setColour(juce::Slider::textBoxTextColourId, mint);
+                cell.setColour(juce::Slider::textBoxTextColourId, mintText);
                 cell.textFromValueFunction = [](double v) {
                     return std::abs(v) < .0005 ? juce::String() : juce::String(v * 100, 1) + " %";
                 };
@@ -1292,7 +1295,6 @@ class Panel final : public juce::Component
             m.setSliderStyle(juce::Slider::RotaryVerticalDrag);
             m.setRange(0, 1, .001);
             m.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
-            m.setColour(juce::Slider::rotarySliderFillColourId, yellow);
             m.onDragStart = [this, i] { editor.juceEditor->beginMacroEdit(i); };
             m.onDragEnd = [this, i] { editor.juceEditor->endMacroEdit(i); };
             m.onValueChange = [this, i] {
@@ -1306,11 +1308,7 @@ class Panel final : public juce::Component
             addChildComponent(wave);
             wave.addMouseListener(this, true);
         }
-        keys.setColour(juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour(0xff414145));
-        keys.setColour(juce::MidiKeyboardComponent::blackNoteColourId, black);
-        keys.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, yellow);
-        keys.setColour(juce::MidiKeyboardComponent::textLabelColourId, ink);
-
+        recolour();
         keys.setBounds(186, 833, Keys::stripWidth, 68);
         using Event = SurgeSynthProcessor::midiR;
         for (auto *w : {&pitchWheel, &modWheel})
@@ -1335,6 +1333,20 @@ class Panel final : public juce::Component
         for (auto &wave : waves)
             wave.removeMouseListener(this);
         endGesture();
+    }
+    // The palette changed. Buttons and cells hold their colors, so build them
+    // again; everything else reads the palette as it paints.
+    void recolour()
+    {
+        for (auto &m : macros)
+            m->setColour(juce::Slider::rotarySliderFillColourId, yellow);
+        keys.setColour(juce::MidiKeyboardComponent::whiteNoteColourId, raised);
+        keys.setColour(juce::MidiKeyboardComponent::blackNoteColourId, black);
+        keys.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, yellow);
+        keys.setColour(juce::MidiKeyboardComponent::textLabelColourId, ink);
+        for (auto &table : tables)
+            table.recolour();
+        pending = true;
     }
     void reset()
     {
@@ -1493,14 +1505,14 @@ class Panel final : public juce::Component
         g.fillRect(0, 803, 185, 97);
         g.setColour(panel);
         g.fillRect(1099, 832, 340, 68);
-        g.setColour(juce::Colour(0xff00d6a0));
+        g.setColour(signal);
         g.fillEllipse(33.f, 18.f, 8.f, 8.f);
         for (int i = 0; i < 2; ++i)
         {
             const float level = meters[i];
             g.setColour(panel);
             g.fillRect(1366 + i * 8, 10, 6, 28);
-            g.setColour(juce::Colour(0xff00d6a0));
+            g.setColour(signal);
             g.fillRect(1366 + i * 8, 38 - int(28 * level), 6, int(28 * level));
         }
         for (int i = 0; i < 6; ++i)
@@ -1568,7 +1580,7 @@ class Panel final : public juce::Component
                                   : j == 2 ? "S"
                                            : "G") +
                          " 1-4",
-                     black);
+                     inkOn(j == 2 ? mint : yellow));
             }
             for (int i = 0; i < 6; ++i)
             {
@@ -1591,7 +1603,7 @@ class Panel final : public juce::Component
                 text(g, {1175, 444, 150, 24},
                      ModulatorName::modulatorName(&engine.storage, modsources(targetSource), false,
                                                   editor.current_scene),
-                     mint);
+                     mintText);
             for (int j = 0; j < 3; ++j)
             {
                 int y = 469 + j * 23;
@@ -1605,7 +1617,7 @@ class Panel final : public juce::Component
                 int width = juce::jlimit(-43, 43, int(43 * depths[j]));
                 g.setColour(mint);
                 g.fillRect(1320 + std::min(0, width), y + 10, std::abs(width), 4);
-                text(g, {1366, y, 71, 22}, juce::String(depths[j] * 100.f, 1) + " %", mint);
+                text(g, {1366, y, 71, 22}, juce::String(depths[j] * 100.f, 1) + " %", mintText);
             }
             if (destinations[0].isEmpty())
                 text(g, {1102, 469, 334, 22}, "Select a source and click a control to assign",
@@ -1613,13 +1625,13 @@ class Panel final : public juce::Component
             if (!timeline)
             {
                 text(g, {187, 670, 88, 22},
-                     "A  " + compactValue(scene.adsr[envelope].a.get_display()), yellow);
+                     "A  " + compactValue(scene.adsr[envelope].a.get_display()), yellowText);
                 text(g, {275, 670, 88, 22},
-                     "D  " + compactValue(scene.adsr[envelope].d.get_display()), yellow);
+                     "D  " + compactValue(scene.adsr[envelope].d.get_display()), yellowText);
                 text(g, {363, 670, 88, 22},
-                     "S  " + compactValue(scene.adsr[envelope].s.get_display()), yellow);
+                     "S  " + compactValue(scene.adsr[envelope].s.get_display()), yellowText);
                 text(g, {451, 670, 92, 22},
-                     "R  " + compactValue(scene.adsr[envelope].r.get_display()), yellow);
+                     "R  " + compactValue(scene.adsr[envelope].r.get_display()), yellowText);
             }
             for (int i = 0; i < 2; ++i)
             {
@@ -1797,10 +1809,10 @@ class Panel final : public juce::Component
                     auto y = juce::jlimit(126.f, 276.f, line.y2);
                     g.setColour(f == filter ? yellow : rail);
                     g.fillEllipse(x - 7, y - 7, 14.f, 14.f);
-                    g.setColour(f == filter ? black : muted);
+                    g.setColour(f == filter ? inkOn(yellow) : muted);
                     g.drawEllipse(x - 7, y - 7, 14.f, 14.f, 1.f);
                     text(g, {int(x) - 8, int(y) - 8, 16, 16}, juce::String(f + 1),
-                         f == filter ? black : ink);
+                         f == filter ? inkOn(yellow) : ink);
                     break;
                 }
                 if (composite)
@@ -1838,7 +1850,7 @@ class Panel final : public juce::Component
                 }
             }
         }
-        text(g, {714, 803, 273, 28}, keys.readout(), yellow);
+        text(g, {714, 803, 273, 28}, keys.readout(), yellowText);
         text(g, {270, 902, 706, 22},
              status.isEmpty() ? "Double-click to reset. Right-click to edit a value or map MIDI."
                               : status,

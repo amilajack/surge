@@ -23,6 +23,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include "TuningOverlays.h"
+#include "VectorPalette.h"
 #include "RuntimeFont.h"
 #include "ScaleRotation.h"
 #include "StringOps.h"
@@ -1391,6 +1392,8 @@ class RadialScaleGraph : public juce::Component,
 
 void RadialScaleGraph::paint(juce::Graphics &g)
 {
+    const auto labelInk = VectorUI::themed(skin) ? VectorUI::ink : juce::Colours::white;
+    const auto labelMuted = VectorUI::themed(skin) ? VectorUI::muted : juce::Colour(200, 200, 240);
     namespace clr = Colors::TuningOverlay::RadialGraph;
 
     if (notesOn.size() != scale.count)
@@ -1493,7 +1496,7 @@ void RadialScaleGraph::paint(juce::Graphics &g)
 
             if (notesOn[i])
             {
-                g.setColour(juce::Colour(255, 255, 255));
+                g.setColour(labelInk);
             }
             else
             {
@@ -1525,7 +1528,7 @@ void RadialScaleGraph::paint(juce::Graphics &g)
                                           juce::MathConstants<double>::pi);
 
                     g.addTransform(t);
-                    g.setColour(juce::Colours::white);
+                    g.setColour(labelInk);
                     g.setFont(skin->fontManager->getLatoAtSize(0.1 * irsf));
 
                     auto msg = fmt::format("{:.2f}", intervals[i]);
@@ -1541,7 +1544,7 @@ void RadialScaleGraph::paint(juce::Graphics &g)
                                            .translated(tr.getWidth(), 0));
                         al = juce::Justification::centredRight;
                     }
-                    g.setColour(juce::Colours::white);
+                    g.setColour(labelInk);
                     g.drawText(msg, tr, al);
 
                     // g.setColour(juce::Colours::red);
@@ -1561,7 +1564,7 @@ void RadialScaleGraph::paint(juce::Graphics &g)
                                           juce::MathConstants<double>::pi);
 
                     g.addTransform(t);
-                    g.setColour(juce::Colours::white);
+                    g.setColour(labelInk);
                     g.setFont(skin->fontManager->getLatoAtSize(0.1 * irsf));
 
                     auto msg = fmt::format("{:.2f}", intervals[i]);
@@ -1576,7 +1579,7 @@ void RadialScaleGraph::paint(juce::Graphics &g)
                                            .translated(0, -tr.getHeight()));
                     }
 
-                    g.setColour(juce::Colours::white);
+                    g.setColour(labelInk);
                     g.drawText(msg, tr, juce::Justification::centred);
 
                     // Useful to debug text layout
@@ -1599,11 +1602,11 @@ void RadialScaleGraph::paint(juce::Graphics &g)
 
             if (notesOn[i])
             {
-                g.setColour(juce::Colour(255, 255, 255));
+                g.setColour(labelInk);
             }
             else
             {
-                g.setColour(juce::Colour(200, 200, 240));
+                g.setColour(labelMuted);
             }
 
             // tone labels
@@ -1637,7 +1640,7 @@ void RadialScaleGraph::paint(juce::Graphics &g)
         }
     }
     // Draw the ring at 1.0
-    g.setColour(juce::Colour(255, 255, 255));
+    g.setColour(labelInk);
     g.drawEllipse(-1, -1, 2, 2, 0.01);
 
     // Then draw ellipses for each note
@@ -1723,7 +1726,7 @@ void RadialScaleGraph::paint(juce::Graphics &g)
 
             if (notesOn[i % scale.count])
             {
-                g.setColour(juce::Colour(255, 255, 255));
+                g.setColour(labelInk);
                 g.drawEllipse(x0, y0, dx, dy, 0.02);
             }
 
@@ -1742,7 +1745,7 @@ void RadialScaleGraph::paint(juce::Graphics &g)
         g.drawEllipse(-1 - outerRadiusExtension, -1 - outerRadiusExtension,
                       2 + 2 * outerRadiusExtension, 2 + 2 * outerRadiusExtension, 0.005);
 
-        g.setColour(juce::Colour(255, 255, 255));
+        g.setColour(labelInk);
         auto ps = 0.f;
         for (int i = 1; i <= scale.count; ++i)
         {
@@ -1766,7 +1769,7 @@ void RadialScaleGraph::paint(juce::Graphics &g)
                              .rotated((-ca + 0.25) * 2.0 * juce::MathConstants<double>::pi);
 
                 g.addTransform(t);
-                g.setColour(juce::Colours::white);
+                g.setColour(labelInk);
                 auto fs = 0.1 * irsf;
                 auto pushFac = 1.0;
                 if (fabs(dAngle) < 0.02)
@@ -1805,7 +1808,7 @@ void RadialScaleGraph::paint(juce::Graphics &g)
                                        .rotated(juce::MathConstants<double>::pi)
                                        .translated(0, -tr.getHeight()));
                 }
-                g.setColour(juce::Colours::white);
+                g.setColour(labelInk);
                 if (centsShowing)
                     g.drawText(msg, tr, al);
                 // Useful to debug text layout
@@ -1844,11 +1847,11 @@ void RadialScaleGraph::paint(juce::Graphics &g)
 
                 if (i < notesOn.size() && notesOn[i])
                 {
-                    g.setColour(juce::Colour(255, 255, 255));
+                    g.setColour(labelInk);
                 }
                 else
                 {
-                    g.setColour(juce::Colour(200, 200, 240));
+                    g.setColour(labelMuted);
                 }
 
                 // tone labels
@@ -1874,7 +1877,7 @@ void RadialScaleGraph::paint(juce::Graphics &g)
                        0.01);
             if (notesOn[i % scale.count])
             {
-                g.setColour(juce::Colour(255, 255, 255));
+                g.setColour(labelInk);
                 g.drawLine(0, 0, sx, cx, 0.02);
             }
 
@@ -1952,7 +1955,7 @@ void RadialScaleGraph::paint(juce::Graphics &g)
 
             if (notesOn[i % scale.count])
             {
-                g.setColour(juce::Colour(255, 255, 255));
+                g.setColour(labelInk);
                 g.drawEllipse(x0, y0, dx, dy, 0.02);
             }
 

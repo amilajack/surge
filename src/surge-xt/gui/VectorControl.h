@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #pragma once
 #include "SurgeGUIEditorTags.h"
+#include "VectorPalette.h"
 #include "widgets/ModulatableControlInterface.h"
 
 namespace VectorUI
 {
-inline const juce::Colour black{0xff0c0c0d}, panel{0xff262627}, rail{0xff19191a}, ink{0xffd4d4d7},
-    muted{0xffa3a3ac}, yellow{0xffffc900}, mint{0xff5eead4};
-
 // The browser build has no system fonts, so every text uses the embedded face.
 inline juce::Font inter()
 {
@@ -76,7 +74,7 @@ class Button final : public juce::TextButton
     void paintButton(juce::Graphics &g, bool over, bool pressed) override
     {
         auto bg = findColour(buttonColourId);
-        g.setColour(pressed ? bg.darker(.2f) : over ? bg.brighter(.12f) : bg);
+        g.setColour(pressed ? bg.darker(.2f) : over ? lifted(bg) : bg);
         g.fillRect(getLocalBounds());
         if (hideWhenIdle && !over && !pressed && !hasKeyboardFocus(false))
             return;
@@ -84,7 +82,7 @@ class Button final : public juce::TextButton
         auto fg = findColour(textColourOffId);
         if (tab)
         {
-            g.setColour(bg == yellow ? black : muted);
+            g.setColour(bg == yellow ? inkOn(yellow) : muted);
             g.fillEllipse(getWidth() * .5f - 2.5f, 6.f, 5.f, 5.f);
             r.removeFromTop(10);
         }
@@ -161,11 +159,13 @@ class Button final : public juce::TextButton
         {
             r.reduce(5, 0);
             if (slot.isNotEmpty())
-                VectorUI::text(g, r.removeFromLeft(28), slot, muted,
+                VectorUI::text(g, r.removeFromLeft(28), slot,
+                               bg == selection ? inkOn(selection) : muted,
                                juce::Justification::centredLeft);
             if (detail.isNotEmpty())
                 VectorUI::text(g, r.removeFromRight(textWidth(detail) + 4), detail,
-                               bg == yellow ? black : muted, juce::Justification::centredRight);
+                               bg == yellow ? inkOn(yellow) : muted,
+                               juce::Justification::centredRight);
             VectorUI::text(g, r, getButtonText(), fg, juce::Justification::centredLeft);
         }
         else
@@ -222,7 +222,7 @@ class Macro final : public juce::Slider
         {
             g.setColour(mint);
             g.fillEllipse(readout.getCentreX() - 6.f, float(readout.getY()), 12.f, 12.f);
-            text(g, readout.withHeight(12), juce::String(destinations), black);
+            text(g, readout.withHeight(12), juce::String(destinations), inkOn(mint));
         }
         else
             text(g, readout.withHeight(16), "Unused", muted);
@@ -319,7 +319,7 @@ class Control final : public juce::Component,
                 bool on = getValue() >= .5;
                 g.setColour(on ? yellow : rail);
                 g.fillRect(bounds.reduced(1));
-                text(g, bounds, owner.caption, on ? black : ink);
+                text(g, bounds, owner.caption, on ? inkOn(yellow) : ink);
                 return;
             }
             if (bounds.getHeight() < 45)
@@ -338,7 +338,7 @@ class Control final : public juce::Component,
                 }
                 if (bounds.getWidth() <= 49)
                 {
-                    text(g, bounds, display, yellow);
+                    text(g, bounds, display, yellowText);
                     return;
                 }
                 // Name at the left, value at the right. The value never yields
@@ -348,7 +348,7 @@ class Control final : public juce::Component,
                     std::min(textWidth(display) + 5,
                              std::max(bounds.getWidth() * 57 / 100,
                                       bounds.getWidth() - textWidth(owner.caption) - 5));
-                text(g, bounds.removeFromRight(valueWidth), display, yellow,
+                text(g, bounds.removeFromRight(valueWidth), display, yellowText,
                      juce::Justification::centredRight);
                 text(g, bounds, owner.caption, muted, juce::Justification::centredLeft);
                 return;
@@ -363,7 +363,7 @@ class Control final : public juce::Component,
                     label.removeFromRight(14);
                 g.setColour(mint);
                 g.fillEllipse(badge.getCentreX() - 6.f, 2.f, 12.f, 12.f);
-                text(g, badge, juce::String(owner.routes.count), black);
+                text(g, badge, juce::String(owner.routes.count), inkOn(mint));
             }
             text(g, label, owner.caption, muted);
             if (owner.parameter.valtype == vt_bool)
@@ -373,7 +373,7 @@ class Control final : public juce::Component,
                 auto box = bounds.withSizeKeepingCentre(std::min(56, bounds.getWidth() - 8), 24);
                 g.setColour(on ? yellow : black);
                 g.fillRect(box);
-                text(g, box, on ? "On" : "Off", on ? black : ink);
+                text(g, box, on ? "On" : "Off", on ? inkOn(yellow) : ink);
                 return;
             }
             text(g, bounds.removeFromBottom(17), display);

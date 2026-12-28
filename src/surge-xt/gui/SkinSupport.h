@@ -201,6 +201,14 @@ class Skin
     };
 
     bool hasColor(const std::string &id) const;
+    // Replaces a color while the skin is in use. Call setSkin on the components
+    // that hold colors afterwards: they see the revision and read them again.
+    void setColor(const std::string &id, const juce::Colour &color)
+    {
+        colors[id] = ColorStore(color);
+        ++colorRevision;
+    }
+    unsigned colorRevision{0};
     juce::Colour
     getColor(const std::string &id, const juce::Colour &def,
              std::unordered_set<std::string> noLoops = std::unordered_set<std::string>()) const;
@@ -512,10 +520,12 @@ class SkinConsumingComponent
     }
     virtual void setSkin(Skin::ptr_t s, std::shared_ptr<SurgeImageStore> b, Skin::Control::ptr_t c)
     {
-        bool changed = (skin != s) || (associatedBitmapStore != b) || (skinControl != c);
+        bool changed = (skin != s) || (associatedBitmapStore != b) || (skinControl != c) ||
+                       (s && skinColors != s->colorRevision);
         skin = s;
         associatedBitmapStore = b;
         skinControl = c;
+        skinColors = s ? s->colorRevision : 0;
         if (changed)
         {
             onSkinChanged();
@@ -526,6 +536,7 @@ class SkinConsumingComponent
 
   protected:
     Skin::ptr_t skin = nullptr;
+    unsigned skinColors{0};
     Skin::Control::ptr_t skinControl = nullptr;
     std::shared_ptr<SurgeImageStore> associatedBitmapStore = nullptr;
 };

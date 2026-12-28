@@ -614,8 +614,38 @@ void SurgeGUIEditor::layoutFrame()
     frame->setTransform(juce::AffineTransform::scale(zoomFactor * .01f * view));
 }
 
+// The host's theme changed. Keep every overlay open, with its unsaved edits.
+void SurgeGUIEditor::applyPalette()
+{
+    shownPalette = VectorUI::paletteRevision;
+    returnToVector->setColour(juce::TextButton::buttonColourId, VectorUI::yellow);
+    returnToVector->setColour(juce::TextButton::textColourOffId, VectorUI::inkOn(VectorUI::yellow));
+    vectorPanel->recolour();
+    if (currentSkin && bitmapStore)
+    {
+        VectorUI::paintSkin(currentSkin);
+        juceEditor->getSurgeLookAndFeel()->setSkin(currentSkin, bitmapStore);
+        paramInfowindow->setSkin(currentSkin, bitmapStore);
+        globalTooltip->setSkin(currentSkin, bitmapStore);
+        for (auto *popup : std::initializer_list<Surge::GUI::SkinConsumingComponent *>{
+                 typeinParamEditor.get(), miniEdit.get(), alert.get()})
+            if (popup)
+                popup->setSkin(currentSkin, bitmapStore);
+        for (const auto &overlay : juceOverlays)
+            if (auto *component =
+                    dynamic_cast<Surge::GUI::SkinConsumingComponent *>(overlay.second.get()))
+                component->setSkin(currentSkin, bitmapStore);
+        juceEditor->reapplySurgeComponentColours();
+    }
+    juceEditor->repaint();
+}
+
 void SurgeGUIEditor::idle()
 {
+    // A drag holds on to a control that recoloring would build again.
+    if (vectorPanel && editor_open && shownPalette != VectorUI::paletteRevision &&
+        !juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown())
+        applyPalette();
     if (vectorPanel && editor_open)
         vectorPanel->tick();
     if (!synth)
@@ -2539,7 +2569,8 @@ void SurgeGUIEditor::openOrRecreateEditor()
         returnToVector = std::make_unique<VectorUI::Button>("Vector");
         returnToVector->setTooltip("Back to Vector");
         returnToVector->setColour(juce::TextButton::buttonColourId, VectorUI::yellow);
-        returnToVector->setColour(juce::TextButton::textColourOffId, VectorUI::black);
+        returnToVector->setColour(juce::TextButton::textColourOffId,
+                                  VectorUI::inkOn(VectorUI::yellow));
         returnToVector->onClick = [this] { showVectorControls(true); };
         // Below the classic panel, which leaves the window's lower edge free.
         returnToVector->setBounds(12, 580, 90, 26);
@@ -3958,6 +3989,7 @@ void SurgeGUIEditor::reloadFromSkin()
         return;
     }
 
+    VectorUI::paintSkin(currentSkin);
     juceEditor->getSurgeLookAndFeel()->setSkin(currentSkin, bitmapStore);
 
     float dbs = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->scale;

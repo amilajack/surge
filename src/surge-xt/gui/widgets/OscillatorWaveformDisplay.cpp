@@ -231,12 +231,12 @@ void OscillatorWaveformDisplay::paint(juce::Graphics &g)
 
         if (flat)
         {
-            g.fillAll(juce::Colour(0xff0c0c0d));
+            g.fillAll(VectorUI::black);
             auto fill = wavePath;
             fill.lineTo(1.f, 0.f);
             fill.lineTo(0.f, 0.f);
             fill.closeSubPath();
-            juce::Colour gold(0xffffc900);
+            const auto gold = VectorUI::yellow;
             g.setColour(gold.withAlpha(isMuted ? .045f : .14f));
             g.fillPath(fill, tf);
             g.setColour(gold.withAlpha(isMuted ? .45f : 1.f));
@@ -323,8 +323,8 @@ void OscillatorWaveformDisplay::paint(juce::Graphics &g)
         {
             fgcol = fgframe = VectorUI::rail;
             fgtext = VectorUI::ink;
-            fgcolHov = fgframeHov = VectorUI::rail.brighter(.12f);
-            fgtextHov = VectorUI::yellow;
+            fgcolHov = fgframeHov = VectorUI::lifted(VectorUI::rail);
+            fgtextHov = VectorUI::yellowText;
         }
 
         auto wtr = getLocalBounds().withTop(getHeight() - wtbheight).withTrimmedBottom(1).toFloat();

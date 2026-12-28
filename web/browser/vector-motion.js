@@ -2,7 +2,20 @@
 // Draw only the live layer here. JUCE owns layout, hit testing and all static
 // plots. Read the newest DSP frame before its buffer transfers to the worker.
 globalThis.VectorMotion = (() => {
-  const gold = 0xff00c9ff, mint = 0xffd5ef58, white = 0xffd7f8ff;
+  let gold = 0xff00c9ff, mint = 0xffd5ef58, white = 0xffd7f8ff, base = 0xff0d0c0c, panel = 0xff272626;
+  // #rrggbb as the opaque ABGR word the instance buffer holds.
+  const word = hex => {
+    const rgb = parseInt(hex.slice(1), 16);
+    return (0xff000000 | (rgb & 255) << 16 | (rgb & 0xff00) | rgb >> 16) >>> 0;
+  };
+  function theme(colors) {
+    gold = word(colors.accent);
+    mint = word(colors.mod);
+    white = word(colors.ink);
+    base = word(colors.base);
+    panel = word(colors.panel);
+    if (plotted) request();
+  }
   const layer = document.createElement('canvas');
   layer.id = 'vector-motion';
   layer.style.pointerEvents = 'none';
@@ -262,7 +275,7 @@ globalThis.VectorMotion = (() => {
     const angle = 4.9 * clamp(value) - 2.45;
     x += 16 * Math.sin(angle);
     y -= 16 * Math.cos(angle);
-    dot(x, y, fade(0xff272626, amount), 5);
+    dot(x, y, fade(panel, amount), 5);
     dot(x, y, fade(mint, amount), 3.5);
   }
   // The projections of VectorTable.h, relative to the table's left edge.
@@ -388,7 +401,7 @@ globalThis.VectorMotion = (() => {
     // Fit quiet and loud passages alike. Rise at once and relax slowly.
     level = Math.max(peak, level * .97, .02);
     clip(736, 725, 680, 66);
-    emit(736,725,1416,791,0xff0d0c0c);
+    emit(736,725,1416,791,base);
     for (let ch = 0; ch < 2; ch++) {
       let px, py;
       for (let i = 0; i < count; i += 2) {
@@ -438,5 +451,5 @@ globalThis.VectorMotion = (() => {
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
   window.addEventListener('pagehide', stop);
-  return {init, configure, receive};
+  return {init, configure, receive, theme};
 })();

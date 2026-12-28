@@ -12,6 +12,12 @@ namespace VectorUI
 #if defined(__EMSCRIPTEN__)
 // Each sandboxed editor runs in its own worker. This is display state only.
 inline unsigned projectPitchClasses{};
+// The host's theme, as VectorUI::palette lists it. Returns how many were taken.
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned vector_theme(const char *hex)
+{
+    setPalette(hex);
+    return paletteRevision;
+}
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned vector_project_scale(int mask)
 {
     if (mask >= 0 && mask <= 0xfff)
@@ -66,7 +72,11 @@ class Keys final : public juce::MidiKeyboardComponent
 
     void draw(int n, juce::Graphics &g, juce::Rectangle<float> r, bool down, bool over, bool dark)
     {
-        auto base = dark ? black : juce::Colour(0xff414145);
+        // On a light palette `black` is the lightest color, so the keys trade
+        // colors: the black ones stay the darker ones.
+        if (lightPalette())
+            dark = !dark;
+        auto base = dark ? black : lightPalette() ? lifted(raised, .25f) : raised;
         auto accent = yellow;
         switch (palette)
         {
@@ -77,7 +87,7 @@ class Keys final : public juce::MidiKeyboardComponent
             base = black;
             break;
         case 3:
-            base = base.brighter((n / 12) % 2 ? .15f : 0.f);
+            base = lifted(base, (n / 12) % 2 ? .15f : 0.f);
             break;
         case 4:
             base = dark ? panel : muted;
@@ -105,7 +115,7 @@ class Keys final : public juce::MidiKeyboardComponent
             base = base.interpolatedWith(black, .68f);
         auto v = velocity[n] > 0 ? velocity[n] : (down ? 1.f : 0.f);
         auto fill = palette == 6 ? base.interpolatedWith(accent, glow[n] * .6f) : base;
-        g.setColour(over ? fill.brighter(.17f) : fill);
+        g.setColour(over ? lifted(fill, .17f) : fill);
         r = r.reduced(.7f, 0);
         g.fillRect(r);
         if (palette == 2)
@@ -121,7 +131,7 @@ class Keys final : public juce::MidiKeyboardComponent
         if (n % 12 == 0)
             text(g, r.toNearestInt().removeFromBottom(16),
                  juce::MidiMessage::getMidiNoteName(n, true, true, 4),
-                 (v > 0 || palette == 5 || palette == 4) ? black : ink);
+                 inkOn(v > 0 ? accent : fill));
     }
     void drawWhiteNote(int n, juce::Graphics &g, juce::Rectangle<float> r, bool d, bool h,
                        juce::Colour, juce::Colour) override
@@ -414,7 +424,7 @@ class Keys final : public juce::MidiKeyboardComponent
         {
             g.fillAll(black.withAlpha(.7f));
             const char *labels[]{"Cutoff 1", "Morph 1", "Amp release"};
-            juce::Colour colours[]{yellow, mint, ink};
+            juce::Colour colours[]{yellowText, mintText, ink};
             for (int i = 0; i < 3; ++i)
             {
                 if (i == 1 && !hasMorph)
@@ -503,9 +513,12 @@ class Keys final : public juce::MidiKeyboardComponent
                 g.drawVerticalLine(x, 0, 68);
                 juce::Rectangle<int> tag{juce::jlimit(0, getWidth() - 96, x - 48), i ? 46 : 2, 96, 20};
                 g.fillRect(tag);
-                text(g, tag, "F" + juce::String(i + 1) + "  " +
-                     (r.points.empty() ? juce::String("Off") :
-                      juce::String(440.f * std::exp2((r.note - 69.f) / 12.f), 1) + " Hz"), black);
+                text(g, tag,
+                     "F" + juce::String(i + 1) + "  " +
+                         (r.points.empty()
+                              ? juce::String("Off")
+                              : juce::String(440.f * std::exp2((r.note - 69.f) / 12.f), 1) + " Hz"),
+                     inkOn(colour));
             }
             return;
         }
@@ -517,8 +530,10 @@ class Keys final : public juce::MidiKeyboardComponent
                     int x = sc ? getWidth() - 100 : 0;
                     g.setColour(black);
                     g.fillRect(x, 0, 100, 17);
-                    text(g, {x, 0, 100, 17}, juce::String(sc ? "B   " : "A   ") +
-                         juce::String(sceneCounts[sc]) + " voices", sc ? mint : yellow);
+                    text(g, {x, 0, 100, 17},
+                         juce::String(sc ? "B   " : "A   ") + juce::String(sceneCounts[sc]) +
+                             " voices",
+                         sc ? mintText : yellowText);
                 }
             for (int n = first; n <= last; ++n)
                 if (velocity[n] > 0)
@@ -546,8 +561,10 @@ class Keys final : public juce::MidiKeyboardComponent
                 g.setColour(row ? mint : yellow);
                 g.fillRect(tag);
                 g.fillRect(cx - 1, y, 2, 28);
-                text(g, tag, juce::String(row ? "Root " : "Split ") +
-                     juce::MidiMessage::getMidiNoteName(n, true, true, 4), black);
+                text(g, tag,
+                     juce::String(row ? "Root " : "Split ") +
+                         juce::MidiMessage::getMidiNoteName(n, true, true, 4),
+                     inkOn(row ? mint : yellow));
             }
             return;
         }

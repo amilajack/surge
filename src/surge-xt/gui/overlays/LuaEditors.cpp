@@ -2936,7 +2936,10 @@ void FormulaModulatorEditor::onSkinChanged()
     CodeEditorContainerWithApply::onSkinChanged();
     preludeDisplay->setFont(skin->getFont(Fonts::LuaEditor::Code));
     EditorColors::setColorsFromSkin(preludeDisplay.get(), skin);
+    // The controls are built again. Code not applied yet can still be applied.
+    const bool unapplied = controlArea->applyS && controlArea->applyS->isEnabled();
     controlArea->setSkin(skin, associatedBitmapStore);
+    setApplyEnabled(unapplied);
     debugPanel->setSkin(skin, associatedBitmapStore);
 }
 
@@ -4034,7 +4037,10 @@ void WavetableScriptEditor::onSkinChanged()
     CodeEditorContainerWithApply::onSkinChanged();
     preludeDisplay->setFont(skin->getFont(Fonts::LuaEditor::Code));
     EditorColors::setColorsFromSkin(preludeDisplay.get(), skin);
+    // The controls are built again. Code not applied yet can still be applied.
+    const bool unapplied = controlArea->applyS && controlArea->applyS->isEnabled();
     controlArea->setSkin(skin, associatedBitmapStore);
+    setApplyEnabled(unapplied);
     rendererComponent->setSkin(skin, associatedBitmapStore);
 }
 

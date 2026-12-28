@@ -9,7 +9,7 @@
       open.onclick=()=>{
         const FS=module.FS,root='/user';let directory=root;
         const dialog=document.createElement('dialog');dialog.setAttribute('aria-label','User files');
-        dialog.style.cssText='width:min(700px,85vw);max-height:75vh;background:#202328;color:white;border:1px solid #888';
+        dialog.style.cssText='width:min(700px,85vw);max-height:75vh;background:var(--vector-panel,#202328);color:var(--vector-ink,white);border:1px solid #888';
         const heading=document.createElement('h2');heading.textContent='User files';
         const hint=document.createElement('p');hint.textContent='Download saved patches and other user files. Files remain in browser storage.';
         if (wclap && !reportOnly) hint.textContent='Download local copies before discarding unsaved files or reloading. Starting a download does not save changes to the plug-in user folder.';

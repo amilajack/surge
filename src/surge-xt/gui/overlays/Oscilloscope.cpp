@@ -21,6 +21,7 @@
  */
 
 #include "Oscilloscope.h"
+#include "VectorPalette.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1174,6 +1175,10 @@ void Oscilloscope::WaveformParameters::updateSampleRate()
 
 void Oscilloscope::WaveformParameters::onSkinChanged()
 {
+    // Their light style is white text and trays, for a dark panel.
+    const bool dark = !(VectorUI::themed(skin) && VectorUI::lightPalette());
+    time_window_.setIsLightStyle(dark);
+    amp_window_.setIsLightStyle(dark);
     trigger_speed_.setSkin(skin, associatedBitmapStore);
     trigger_level_.setSkin(skin, associatedBitmapStore);
     trigger_limit_.setSkin(skin, associatedBitmapStore);

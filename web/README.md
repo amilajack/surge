@@ -30,6 +30,12 @@ fails or the device is lost, the editor explains how to retry. There is no
 Canvas 2D path in the Vector WCLAP target. The standalone Surge browser
 target has its own window peer build.
 
+A host with a theme of its own posts `{type: "sonata.vector.theme", scheme, colors}`
+to the page: `scheme` is `dark` or `light`, and `colors` holds a `#rrggbb` for
+each name in `COLORS` (`web/wclap/ui/index.html`). The page, the live layer, the
+panel and the menus and overlays change together; a message with a missing or
+invalid color is ignored. Skins the user picks keep their own colors.
+
 On GPU-less Linux CI, set VECTOR_TEST_SWIFTSHADER=1 and point VK_ICD_FILENAMES
 at Chromium's vk_swiftshader_icd.json for the Playwright host tests. This
 checks shader output and host interaction. Measure sustained refresh and

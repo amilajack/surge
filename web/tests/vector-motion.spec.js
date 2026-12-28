@@ -31,7 +31,7 @@ test.beforeEach(async ({page}) => {
         clock.heads = [];
         for (let i = 0; i < vertices.length; i += 10) {
           const [x, y, x2, y2] = vertices.slice(i, i+4), radius = vertices[i+9];
-          clock.drawn.push({x, y, x2, y2, radius, alpha: colors[i+8] >>> 24});
+          clock.drawn.push({x, y, x2, y2, radius, alpha: colors[i+8] >>> 24, rgb: colors[i+8] & 0xffffff});
           if (radius === 10) clock.heads.push(clock.x = x);
         }
       },
@@ -100,6 +100,23 @@ for (const hz of [60, 90, 120, 144, 165, 240]) {
     expect(result.error).toBeLessThan(.001);
   });
 }
+
+test('a host theme colors the live layer, and the next frame shows it', async ({page}) => {
+  const rgb = await page.evaluate(() => {
+    const seen = () => [...new Set(clock.drawn.map(item => item.rgb))];
+    clock.live(0, .2);
+    clock.tick(20);
+    const before = seen();
+    VectorMotion.theme({accent: '#0969da', mod: '#1b7c83', ink: '#1f2328', base: '#f6f8fa', panel: '#eff2f5'});
+    clock.tick(21);
+    return {before, after: seen()};
+  });
+  // Words are ABGR.
+  const themed = [0xda6909, 0x837c1b, 0x28231f, 0xfaf8f6, 0xf5f2ef];
+  expect(rgb.after.length).toBeGreaterThan(0);
+  for (const color of rgb.after) expect(themed).toContain(color);
+  for (const color of rgb.before) expect(themed).not.toContain(color);
+});
 
 test('phase wraps forward, voice changes snap and idle playback stops', async ({page}) => {
   const results = await page.evaluate(() => {

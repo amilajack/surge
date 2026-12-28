@@ -28,6 +28,7 @@
 #include "SkinSupport.h"
 #include "SurgeImageStore.h"
 #include "SurgeImage.h"
+#include "VectorPalette.h"
 #include "version.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -53,6 +54,28 @@ void SurgeJUCELookAndFeel::onSkinChanged()
     setColour(Slider::trackColourId, Colour(128, 128, 128));
     setColour(Slider::backgroundColourId, Colour((uint8)255, 255, 255, 20.f));
     setColour(ComboBox::backgroundColourId, Colour(32, 32, 32));
+
+    // The grays above and JUCE's white text suit a dark editor only.
+    if (VectorUI::themed(skin))
+    {
+        for (int id :
+             std::initializer_list<int>{TextButton::buttonColourId, TextEditor::backgroundColourId,
+                                        ListBox::backgroundColourId, ComboBox::backgroundColourId})
+            setColour(id, VectorUI::rail);
+        for (int id : std::initializer_list<int>{
+                 TextButton::textColourOffId, TextButton::textColourOnId, TextEditor::textColourId,
+                 TextEditor::highlightedTextColourId, ListBox::textColourId, ComboBox::textColourId,
+                 ComboBox::arrowColourId, Label::textColourId, ToggleButton::textColourId,
+                 ToggleButton::tickColourId})
+            setColour(id, VectorUI::ink);
+        for (int id : std::initializer_list<int>{ScrollBar::trackColourId, Slider::trackColourId})
+            setColour(id, VectorUI::raised);
+        for (int id : std::initializer_list<int>{ScrollBar::thumbColourId, Slider::thumbColourId})
+            setColour(id, VectorUI::muted);
+        setColour(DocumentWindow::backgroundColourId, VectorUI::panel);
+        setColour(TextEditor::highlightColourId, VectorUI::raised);
+        setColour(Slider::backgroundColourId, VectorUI::ink.withAlpha(.08f));
+    }
 
     int menuMode = 0;
 

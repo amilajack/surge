@@ -304,6 +304,71 @@ test('project scale follows the parent window and never alters note input', asyn
   await expect.poll(read).toBe(0);
 });
 
+test('the host theme recolors the page and the running editor, whole or not at all', async () => {
+  const frame = await editor();
+  const names = ['base', 'rail', 'panel', 'raised', 'selection', 'ink', 'muted', 'accent', 'accentText',
+    'mod', 'modText', 'signal', 'error', 'number', 'string'];
+  const light = Object.fromEntries(names.map((name, i) => [name, ['#f6f8fa', '#ffffff', '#eff2f5', '#d1d9e0', '#bbdfff',
+    '#1f2328', '#59636e', '#0969da', '#0969da', '#1b7c83', '#1b7c83', '#1a7f37', '#cf222e', '#0550ae', '#953800'][i]]));
+  const dark = Object.fromEntries(names.map((name, i) => [name, ['#0c0c0d', '#19191a', '#262627', '#414145', '#334155',
+    '#d4d4d7', '#a3a3ac', '#ffc900', '#ffc900', '#5eead4', '#5eead4', '#00d6a0', '#ff8585', '#a9bcff', '#ffab83'][i]]));
+  const send = message => page.locator('#window iframe').evaluate((iframe, message) =>
+    iframe.contentWindow.postMessage({type: 'sonata.vector.theme', ...message}, '*'), message);
+  // Quiet fills in design units: the patch line, a macro's panel and the well behind the filter plot.
+  const fills = async () => {
+    const png = await page.locator('#window iframe').screenshot();
+    return page.evaluate(async base64 => {
+      const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], {type: 'image/png'}));
+      const ctx = new OffscreenCanvas(1440, 924).getContext('2d');
+      ctx.drawImage(bitmap, 1, 1, bitmap.width - 2, bitmap.height - 2, 0, 0, 1440, 924);
+      const at = (x, y) => '#' + Array.from(ctx.getImageData(x, y, 1, 1).data.slice(0, 3), v => v.toString(16).padStart(2, '0')).join('');
+      return {rail: at(668, 32), panel: at(1104, 895), base: at(1300, 122)};
+    }, png.toString('base64'));
+  };
+  const revision = () => frame.evaluate(() => SurgeWclapPage.call('vector_theme', 'number', ['string'], ['']));
+  const before = await revision();
+  await send({scheme: 'light', colors: light});
+  await expect.poll(revision).toBe(before + 1);
+  await expect.poll(fills, {timeout: 20000}).toEqual({rail: light.rail, panel: light.panel, base: light.base});
+  expect(await frame.evaluate(() => [getComputedStyle(document.body).backgroundColor, document.documentElement.style.colorScheme]))
+    .toEqual(['rgb(246, 248, 250)', 'light']);
+  if (process.env.VECTOR_LIGHT_SCREENSHOT) await page.locator('#window iframe').screenshot({path: process.env.VECTOR_LIGHT_SCREENSHOT});
+  // A color that is missing or not a color leaves the whole theme out.
+  await send({scheme: 'dark', colors: {...dark, ink: 'red'}});
+  await send({scheme: 'dark', colors: {...dark, string: undefined}});
+  await send({scheme: 'dim', colors: dark});
+  await send({scheme: 'light', colors: light});
+  expect(await revision()).toBe(before + 1);
+  await send({scheme: 'dark', colors: dark});
+  await expect.poll(fills, {timeout: 20000}).toEqual({rail: dark.rail, panel: dark.panel, base: dark.base});
+  // Code typed into an open editor stays, and can still be applied.
+  const press = name => frame.getByRole('button', {name, exact: true}).first().dispatchEvent('click');
+  await press('Global');
+  // The Osc page has a Formula button too, for the LFO's shape.
+  await expect(frame.getByRole('button', {name: 'Shortcuts', exact: true})).toBeAttached();
+  await press('Formula');
+  const apply = frame.getByRole('button', {name: 'Apply', exact: true}).last();
+  await expect(apply).toBeDisabled();
+  const box = await page.locator('#window iframe').boundingBox();
+  await page.mouse.click(box.x + 1 + 690 * (box.width - 2) / 1440, box.y + 1 + 350 * (box.height - 2) / 924);
+  await page.keyboard.type('-- mine');
+  await expect(apply).toBeEnabled();
+  await send({scheme: 'light', colors: light});
+  await expect.poll(revision).toBe(before + 3);
+  await expect.poll(async () => (await fills()).rail, {timeout: 20000}).toBe(light.rail);
+  await expect(apply).toBeEnabled();
+  await send({scheme: 'dark', colors: dark});
+  await expect.poll(async () => (await fills()).rail, {timeout: 20000}).toBe(dark.rail);
+  await apply.dispatchEvent('click');
+  await expect(apply).toBeDisabled();
+  await frame.getByRole('button', {name: 'close', exact: true}).last().dispatchEvent('click');
+  await expect(async () => {
+    await press('Osc');
+    await expect(frame.getByRole('button', {name: 'Timeline', exact: true})).toBeAttached({timeout: 1500});
+  }).toPass({timeout: 15000});
+});
+
 test('wheel assignment opens the matrix without moving the target', async () => {
   const frame = await editor();
   const iframe = page.locator('#window iframe');

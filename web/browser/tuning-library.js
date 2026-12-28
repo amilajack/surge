@@ -4,7 +4,7 @@
     document.querySelector('#surge-tuning-library')?.close();
     const previous=document.activeElement,dialog=document.createElement('dialog');
     dialog.id='surge-tuning-library';dialog.setAttribute('aria-label','Factory tuning library');
-    dialog.style.cssText='width:min(850px,90vw);max-height:80vh;background:#202328;color:white;padding:16px;border:1px solid #888';
+    dialog.style.cssText='width:min(850px,90vw);max-height:80vh;background:var(--vector-panel,#202328);color:var(--vector-ink,white);padding:16px;border:1px solid #888';
     const heading=document.createElement('h2');heading.textContent='Factory tuning library';
     const hint=document.createElement('p');hint.textContent='Load a scale or keyboard mapping into Surge, or download a copy.';
     const search=document.createElement('input');search.type='search';search.setAttribute('aria-label','Search factory tunings');search.style.width='95%';

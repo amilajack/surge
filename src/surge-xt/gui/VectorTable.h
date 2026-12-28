@@ -74,8 +74,7 @@ class Table final : public juce::Component
     {
         setInterceptsMouseClicks(false, true);
         select.setTitle("Wavetable view");
-        select.setColour(juce::TextButton::textColourOffId, ink);
-        select.setColour(juce::TextButton::buttonColourId, rail);
+        recolour();
         select.setBounds(175, 0, 124, 22);
         addAndMakeVisible(select);
         select.onClick = [this] {
@@ -176,6 +175,11 @@ class Table final : public juce::Component
             repaint();
         }
     }
+    void recolour()
+    {
+        select.setColour(juce::TextButton::textColourOffId, ink);
+        select.setColour(juce::TextButton::buttonColourId, rail);
+    }
     void paint(juce::Graphics &g) override
     {
         if (!mode || !count)
@@ -183,7 +187,7 @@ class Table final : public juce::Component
         g.setColour(black);
         g.fillRect(0, 0, 300, mode == 7 ? 82 : 149);
         text(g, {4, 0, 162, 21},
-             "Frame " + juce::String(frameNumber()) + " / " + juce::String(total), yellow,
+             "Frame " + juce::String(frameNumber()) + " / " + juce::String(total), yellowText,
              juce::Justification::centredLeft);
         g.reduceClipRegion(0, 22, 300, 127);
         if (mode == 5)

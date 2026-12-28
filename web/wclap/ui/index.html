@@ -6,21 +6,23 @@
 <title>Vector</title>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <style>
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0c0c0d;color:#d6d6d6;font:13px system-ui,-apple-system,"Segoe UI",sans-serif}
+/* A host's theme replaces these (sonata.vector.theme below). */
+:root{color-scheme:dark;--vector-base:#0c0c0d;--vector-rail:#19191a;--vector-panel:#262627;--vector-ink:#d4d4d7;--vector-accent:#ffc900}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--vector-base);color:var(--vector-ink);font:13px system-ui,-apple-system,"Segoe UI",sans-serif}
 canvas{position:absolute;touch-action:none}
-#wclap-status{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;z-index:2000;background:#0c0c0d}
+#wclap-status{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;z-index:2000;background:var(--vector-base)}
 #wclap-status[hidden]{display:none}
-#wclap-status progress{width:220px;accent-color:#ffc900}
+#wclap-status progress{width:220px;accent-color:var(--vector-accent)}
 #file-feedback{position:fixed;left:8px;bottom:8px;z-index:1000;max-width:60%;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
-#file-status,#storage-status{background:#202328e6;padding:4px 8px;border-radius:3px;max-height:25vh;overflow:auto}
+#file-status,#storage-status{background:var(--vector-panel);padding:4px 8px;border-radius:3px;max-height:25vh;overflow:auto}
 #file-status:empty,#storage-status:empty{display:none}
 #storage-actions{display:flex;flex-wrap:wrap;gap:8px}
 #storage-actions:not(:has(button:not([hidden]))){display:none}
 /* Reserve the gap between the main meter and the editor menu. */
-#user-files{right:2.15% !important;bottom:auto !important;top:0.8%;width:1.75%;height:3.25%;padding:0;border:0;background:#19191a;color:#d4d4d7;font-size:0;cursor:pointer}
+#user-files{right:2.15% !important;bottom:auto !important;top:0.8%;width:1.75%;height:3.25%;padding:0;border:0;background:var(--vector-rail);color:var(--vector-ink);font-size:0;cursor:pointer}
 #user-files::before{content:"";display:block;margin:auto;width:47%;height:30%;border:1px solid currentColor;border-radius:1px;box-shadow:0 -0.16vw currentColor}
-#user-files:hover,#user-files:focus-visible{color:#ffc900}
-#user-files[title]{color:#ffc900}
+#user-files:hover,#user-files:focus-visible{color:var(--vector-accent)}
+#user-files[title]{color:var(--vector-accent)}
 </style>
 </head>
 <body>
@@ -267,6 +269,7 @@ canvas{position:absolute;touch-action:none}
       if (stopped) return;
       receiving = true;
       if (projectScale !== null) sendProjectScale();
+      if (theme) sendTheme();
       deliver();
       globalThis.SurgeAccessibility?.attach(Module);
       // The editor reports its first complete frame. A host that never sends a
@@ -285,6 +288,32 @@ canvas{position:absolute;touch-action:none}
     if (!Number.isInteger(mask) || mask < 0 || mask > 0xfff || mask === projectScale) return;
     projectScale = mask;
     if (receiving) sendProjectScale();
+  });
+  // The host's theme, as #rrggbb colors. The order is VectorPalette.h's.
+  // Taken whole or not at all, so the editor never mixes two themes.
+  const COLORS = ['base', 'rail', 'panel', 'raised', 'selection', 'ink', 'muted', 'accent', 'accentText',
+    'mod', 'modText', 'signal', 'error', 'number', 'string'];
+  let theme = '', repaintPage = () => {};
+  const sendTheme = () => globalThis.SurgeWclapPage.call('vector_theme', 'number', ['string'], [theme]).catch(fail);
+  const paintPage = (scheme, colors) => {
+    const root = document.documentElement.style;
+    root.colorScheme = scheme;
+    for (const name of ['base', 'rail', 'panel', 'ink']) root.setProperty('--vector-' + name, colors[name]);
+    root.setProperty('--vector-accent', colors.accentText);
+    globalThis.VectorMotion?.theme(colors);
+  };
+  addEventListener('message', event => {
+    if (event.source !== window.parent || event.data?.type !== 'sonata.vector.theme') return;
+    const {scheme, colors} = event.data;
+    if ((scheme !== 'dark' && scheme !== 'light') || !colors ||
+        !COLORS.every(name => typeof colors[name] === 'string' && /^#[0-9a-f]{6}$/i.test(colors[name]))) return;
+    const next = COLORS.map(name => colors[name].slice(1)).join('');
+    if (next === theme) return;
+    theme = next;
+    // support.js, which holds the motion layer, may still be loading.
+    repaintPage = () => paintPage(scheme, colors);
+    repaintPage();
+    if (receiving) sendTheme();
   });
   addEventListener('message', event => {
     if (event.source !== window.parent || !(event.data instanceof ArrayBuffer)) return;
@@ -324,6 +353,7 @@ canvas{position:absolute;touch-action:none}
       load('support.js'), load('library.js'), load('vector-wclap-ui.js'), load('vector-wclap-ui.wasm', 'bytes')]);
     message.textContent = 'Starting Vector…';
     await runScript(new Blob([support], {type: 'text/javascript'}));
+    repaintPage();
     await VectorGPU.start(fail);
     const libraryUrl = URL.createObjectURL(new Blob([library], {type: 'text/javascript'}));
     globalThis.SurgeFactoryLibrary = (await import(libraryUrl)).FactoryLibrary;

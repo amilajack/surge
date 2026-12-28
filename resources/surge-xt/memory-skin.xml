@@ -2,7 +2,8 @@
     <globals>
         <color id="patchbrowser.text.hover" value="#393B45"/>
 
-        <!-- Vector editor overlays. Factory and user skins retain their own palette. -->
+        <!-- Vector editor overlays. Factory and user skins retain their own palette.
+             VectorPalette.h replaces these when the host has a theme. -->
         <color id="vector.base" value="#0C0C0D"/>
         <color id="vector.rail" value="#19191A"/>
         <color id="vector.panel" value="#262627"/>
@@ -13,6 +14,13 @@
         <color id="vector.accent" value="#FFC900"/>
         <color id="vector.mod" value="#5EEAD4"/>
         <color id="vector.error" value="#FF8585"/>
+        <color id="vector.accent.text" value="#FFC900"/>
+        <color id="vector.accent.on" value="#0C0C0D"/>
+        <color id="vector.mod.text" value="#5EEAD4"/>
+        <color id="vector.number" value="#A9BCFF"/>
+        <color id="vector.string" value="#FFAB83"/>
+        <color id="vector.step" value="#121213"/>
+        <color id="vector.highlight" value="#45404D"/>
         <color id="editor.overlay.background" value="#0C0C0DC8"/>
         <color id="dialog.background" value="vector.panel"/>
         <color id="popupmenu.background" value="vector.panel"/>
@@ -29,10 +37,10 @@
         <color id="dialog.button.background" value="vector.rail"/>
         <color id="dialog.checkbox.background" value="vector.base"/>
         <color id="dialog.textfield.background" value="vector.base"/>
-        <color id="popupmenu.text.highlight" value="vector.base"/>
-        <color id="dialog.button.pressed.text" value="vector.base"/>
-        <color id="patchbrowser.typeahead.text.highlight" value="vector.base"/>
-        <color id="patchbrowser.typeahead.subtext.highlight" value="vector.base"/>
+        <color id="popupmenu.text.highlight" value="vector.accent.on"/>
+        <color id="dialog.button.pressed.text" value="vector.accent.on"/>
+        <color id="patchbrowser.typeahead.text.highlight" value="vector.accent.on"/>
+        <color id="patchbrowser.typeahead.subtext.highlight" value="vector.accent.on"/>
         <color id="dialog.button.text" value="vector.ink"/>
         <color id="dialog.label.text" value="vector.ink"/>
         <color id="dialog.textfield.text" value="vector.ink"/>
@@ -40,9 +48,9 @@
         <color id="patchbrowser.tooltip.text" value="vector.ink"/>
         <color id="popupmenu.text" value="vector.ink"/>
         <color id="patchbrowser.typeahead.subtext" value="vector.muted"/>
-        <color id="dialog.titlebar.text" value="vector.accent"/>
+        <color id="dialog.titlebar.text" value="vector.accent.text"/>
         <color id="dialog.button.hover.border" value="vector.accent"/>
-        <color id="dialog.button.hover.text" value="vector.accent"/>
+        <color id="dialog.button.hover.text" value="vector.accent.text"/>
         <color id="dialog.button.pressed.background" value="vector.accent"/>
         <color id="dialog.button.pressed.border" value="vector.accent"/>
         <color id="dialog.checkbox.tick" value="vector.accent"/>
@@ -50,7 +58,7 @@
         <color id="popupmenu.background.highlight" value="vector.accent"/>
         <color id="patchbrowser.typeahead.background.highlight" value="vector.accent"/>
         <color id="dialog.textfield.focus" value="vector.mod"/>
-        <color id="popupmenu.text.header" value="vector.mod"/>
+        <color id="popupmenu.text.header" value="vector.mod.text"/>
         <color id="dialog.button.hover.background" value="vector.raised"/>
         <color id="dialog.label.text.error" value="vector.error"/>
         <color id="formulaeditor.background" value="vector.base"/>
@@ -66,7 +74,7 @@
         <color id="lfo.stepseq.loop.outside.step.primary" value="vector.rail"/>
         <color id="lfo.stepseq.button.background" value="vector.rail"/>
         <color id="lfo.stepseq.loop.step.primary" value="vector.raised"/>
-        <color id="lfo.stepseq.loop.outside.step.secondary" value="#121213"/>
+        <color id="lfo.stepseq.loop.outside.step.secondary" value="vector.step"/>
         <color id="formulaeditor.text" value="vector.ink"/>
         <color id="formulaeditor.debugger.text" value="vector.ink"/>
         <color id="formulaeditor.lua.bracket" value="vector.ink"/>
@@ -83,7 +91,7 @@
         <color id="modlist.text.dimmed" value="vector.muted"/>
         <color id="lfo.stepseq.step.fill.outside" value="vector.muted"/>
         <color id="formulaeditor.lua.error" value="vector.error"/>
-        <color id="formulaeditor.lua.identifier" value="vector.mod"/>
+        <color id="formulaeditor.lua.identifier" value="vector.mod.text"/>
         <color id="msegeditor.curve.deformed" value="vector.mod"/>
         <color id="msegeditor.curve.highlight" value="vector.mod"/>
         <color id="lfo.stepseq.drag.line" value="vector.mod"/>
@@ -91,17 +99,17 @@
         <color id="lfo.stepseq.loop.markers" value="vector.mod"/>
         <color id="lfo.stepseq.wave" value="vector.mod"/>
         <color id="modlist.arrows" value="vector.mod"/>
-        <color id="formulaeditor.lua.keyword" value="vector.accent"/>
+        <color id="formulaeditor.lua.keyword" value="vector.accent.text"/>
         <color id="msegeditor.curve" value="vector.accent"/>
         <color id="msegeditor.loop.marker" value="vector.accent"/>
         <color id="msegeditor.loop.region.border" value="vector.accent"/>
         <color id="lfo.stepseq.button.hover" value="vector.accent"/>
         <color id="lfo.stepseq.step.fill" value="vector.accent"/>
         <color id="lfo.stepseq.trigger.click" value="vector.accent"/>
-        <color id="formulaeditor.lua.number" value="#A9BCFF"/>
-        <color id="formulaeditor.lua.string" value="#FFAB83"/>
-        <color id="formulaeditor.highlight" value="#45404D"/>
-        <color id="lfo.stepseq.button.arrow.hover" value="vector.base"/>
+        <color id="formulaeditor.lua.number" value="vector.number"/>
+        <color id="formulaeditor.lua.string" value="vector.string"/>
+        <color id="formulaeditor.highlight" value="vector.highlight"/>
+        <color id="lfo.stepseq.button.arrow.hover" value="vector.accent.on"/>
         <color id="lfo.stepseq.button.border" value="vector.border"/>
         <color id="lfo.stepseq.popup.border" value="vector.border"/>
         <color id="lfo.stepseq.envelope" value="vector.border"/>
@@ -123,32 +131,32 @@
         <color id="tabbar.text" value="vector.ink"/>
         <color id="tuningeditor.scala.text" value="vector.ink"/>
         <color id="tuningeditor.radial.tonelabel.text" value="vector.ink"/>
-        <color id="tabbar.text.hover" value="vector.accent"/>
+        <color id="tabbar.text.hover" value="vector.accent.text"/>
         <color id="tuningeditor.keyboard.key.pressed" value="vector.accent"/>
-        <color id="tuningeditor.scala.played" value="vector.accent"/>
+        <color id="tuningeditor.scala.played" value="vector.accent.text"/>
         <color id="tuningeditor.radial.knob.played" value="vector.accent"/>
         <color id="tuningeditor.radial.tonelabel.background.played" value="vector.accent"/>
         <color id="tuningeditor.interval.notelabel.background.played" value="vector.accent"/>
-        <color id="tuningeditor.keyboard.text.pressed" value="vector.base"/>
+        <color id="tuningeditor.keyboard.text.pressed" value="vector.accent.on"/>
         <color id="tuningeditor.scala.background" value="vector.base"/>
         <color id="tuningeditor.radial.background" value="vector.base"/>
         <color id="tuningeditor.interval.background" value="vector.base"/>
-        <color id="tuningeditor.radial.tonelabel.text.played" value="vector.base"/>
-        <color id="tuningeditor.scala.ratio" value="vector.mod"/>
+        <color id="tuningeditor.radial.tonelabel.text.played" value="vector.accent.on"/>
+        <color id="tuningeditor.scala.ratio" value="vector.mod.text"/>
         <color id="tuningeditor.radial.knob.thumb" value="vector.mod"/>
-        <color id="tuningeditor.scala.cents" value="#A9BCFF"/>
+        <color id="tuningeditor.scala.cents" value="vector.number"/>
         <color id="multiswitch.background" value="vector.rail"/>
         <color id="multiswitch.border" value="vector.border"/>
         <color id="multiswitch.separator" value="vector.border"/>
         <color id="multiswitch.text.deactivated" value="vector.muted"/>
         <color id="multiswitch.text" value="vector.ink"/>
-        <color id="multiswitch.on.text" value="vector.base"/>
-        <color id="multiswitch.hover.text" value="vector.accent"/>
+        <color id="multiswitch.on.text" value="vector.accent.on"/>
+        <color id="multiswitch.hover.text" value="vector.accent.text"/>
         <color id="multiswitch.hover.fill" value="vector.raised"/>
         <color id="multiswitch.on.fill" value="vector.accent"/>
         <color id="multiswitch.hoveron.fill" value="vector.accent"/>
-        <color id="multiswitch.hoveron.text" value="vector.base"/>
-        <color id="tuningeditor.radial.tonelabel.played" value="vector.accent"/>
+        <color id="multiswitch.hoveron.text" value="vector.accent.on"/>
+        <color id="tuningeditor.radial.tonelabel.played" value="vector.accent.text"/>
         <color id="tuningeditor.radial.knob.fill.hover" value="vector.raised"/>
         <color id="tuningeditor.scala.comment" value="vector.muted"/>
     </globals>

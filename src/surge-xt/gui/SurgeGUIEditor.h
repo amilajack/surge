@@ -149,6 +149,8 @@ class SurgeGUIEditor : public Surge::GUI::IComponentTagValue::Listener,
     std::unique_ptr<Surge::Widgets::MainFrame> frame;
     friend class VectorUI::Panel;
     std::unique_ptr<VectorUI::Panel> vectorPanel;
+    unsigned shownPalette{0};
+    void applyPalette();
     std::unique_ptr<juce::Button> returnToVector;
     void showVectorControls(bool);
     // The classic controls are drawn for a smaller window than Vector's.

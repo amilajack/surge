@@ -21,6 +21,7 @@
  */
 
 #include "ModulationEditor.h"
+#include "VectorPalette.h"
 #include "SurgeSynthesizer.h"
 #include "SurgeGUIEditor.h"
 #include "SurgeGUIUtils.h"
@@ -784,6 +785,7 @@ struct ModulationListContents : public juce::Component, public Surge::GUI::SkinC
             clearButton->icons = associatedBitmapStore->getImage(IDB_MODMENU_ICONS);
             muteButton->icons = associatedBitmapStore->getImage(IDB_MODMENU_ICONS);
             pencilButton->icons = associatedBitmapStore->getImage(IDB_MODMENU_ICONS);
+            surgeLikeSlider->setIsLightStyle(!(VectorUI::themed(skin) && VectorUI::lightPalette()));
             surgeLikeSlider->setSkin(skin, associatedBitmapStore);
         }
 
